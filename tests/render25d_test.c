@@ -60,8 +60,40 @@ static void capture_geometry(plat_renderer_t renderer, plat_texture_t texture,
 	}
 }
 
+static plat_texture_t g_white_handle = (plat_texture_t)(void *)0x7777;
+
+static plat_texture_t fake_create_texture(plat_renderer_t renderer, plat_pixel_format_t format,
+										  plat_texture_access_t access, int width, int height)
+{
+	(void)renderer;
+	(void)format;
+	(void)access;
+	(void)width;
+	(void)height;
+	return g_white_handle;
+}
+
+static int fake_update_texture(plat_texture_t texture, const void *pixels, int pitch)
+{
+	(void)texture;
+	(void)pixels;
+	(void)pitch;
+	return 0;
+}
+
+static void fake_destroy_texture(plat_texture_t texture)
+{
+	(void)texture;
+}
+
 static const plat_interface_t g_test_platform = {
 	.renderer	  = {.render_geometry_textured = capture_geometry},
+	.texture =
+		{
+			.create_texture	 = fake_create_texture,
+			.update_texture	 = fake_update_texture,
+			.destroy_texture = fake_destroy_texture,
+		},
 	.capabilities = 0,
 };
 
@@ -279,6 +311,30 @@ static void test_ambient_and_fog(void)
 	bapi_render25d_clear_atmosphere();
 }
 
+static void test_ground_rect(void)
+{
+	reset_capture();
+	bapi_camera3_t camera;
+	bapi_camera3_init(&camera, 640.0f, 480.0f);
+
+	CHECK(bapi_render25d_ground_rect((bapi_rect_t){0, 0, 10, 10}, 0.0f,
+									 bapi_color(255, 255, 255, 255)) == -1);
+
+	bapi_render25d_begin(&camera);
+	CHECK(bapi_render25d_ground_rect((bapi_rect_t){-100, -100, 200, 200}, 0.0f,
+									 bapi_color(10, 20, 30, 255)) == 0);
+	/* degenerate rects are rejected */
+	CHECK(bapi_render25d_ground_rect((bapi_rect_t){0, 0, 0, 10}, 0.0f,
+									 bapi_color(1, 1, 1, 255)) == -1);
+	bapi_render25d_sprite(texture_at(0), (bapi_rect_t){0, 0, 8, 8}, (bapi_vec3_t){0.0f, 0.0f, 0.0f},
+						  8.0f, 8.0f, bapi_color(255, 0, 0, 255));
+	bapi_render25d_end();
+
+	/* the floor is the backdrop, so the sprite is emitted last */
+	CHECK(g_capture.draw_calls == 2);
+	CHECK(g_capture.last_texture == g_textures[0].platform_texture);
+}
+
 static void test_frame_lifecycle(void)
 {
 	reset_capture();
@@ -357,6 +413,7 @@ int main(void)
 	test_culling();
 	test_texture_grouping();
 	test_stable_tiebreak();
+	test_ground_rect();
 	test_ambient_and_fog();
 	test_frame_lifecycle();
 	test_uv_passthrough();

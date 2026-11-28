@@ -739,6 +739,8 @@ int	 bapi_render25d_sprite(bapi_texture_t texture, bapi_rect_t source, bapi_vec3
 						   float height, bapi_color_t tint);
 /* Flat ellipse on the ground plane, drawn before sprites at the same depth. */
 int bapi_render25d_shadow(bapi_vec3_t base, float radius, bapi_color_t color);
+/* Flat ground quad at z, spanning `rect`. Used for floors and backdrops. */
+int bapi_render25d_ground_rect(bapi_rect_t rect, float z, bapi_color_t tint);
 void bapi_render25d_end(void);
 void bapi_render25d_get_stats(bapi_render25d_stats_t *out_stats);
 /* Drops any pending draw list without drawing (error paths, scene switches). */

@@ -1447,6 +1447,7 @@ depth    = dot(world-target, forward)       大 = 远
 
 ```c
 bapi_render25d_begin(&camera);
+bapi_render25d_ground_rect((bapi_rect_t){0, 0, 1280, 768}, 0.0f, bapi_color(24, 30, 44, 255));
 bapi_tilemap_draw25d(map);
 bapi_render25d_shadow(base, 8.0f, bapi_color(0, 0, 0, 90));
 bapi_render25d_sprite(texture, source, base, width, height, tint);
@@ -1458,6 +1459,7 @@ bapi_render25d_end();
 - 图层：地面层永远在物体层之前
 - 相同纹理的连续项合并成一次 `render_geometry_textured`
 - 视口外的四边形被裁剪，不计入 `emitted`
+- 没有纹理的四边形（地面、阴影、纯色）采样一张 1×1 白色贴图，颜色由 tint 决定
 
 统计：
 

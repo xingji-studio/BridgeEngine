@@ -107,6 +107,19 @@ static void request_repath(void *user_data)
 	((game_t *)user_data)->repath_requested = 1;
 }
 
+/* Give the border walls thickness so the 2.5D view shows real vertical faces. */
+static void apply_wall_heights(bapi_tilemap_t map)
+{
+	for (int x = 0; x < MAP_WIDTH; x++) {
+		bapi_tilemap_set_tile_height(map, x, 0, 56.0f);
+		bapi_tilemap_set_tile_height(map, x, MAP_HEIGHT - 1, 56.0f);
+	}
+	for (int y = 0; y < MAP_HEIGHT; y++) {
+		bapi_tilemap_set_tile_height(map, 0, y, 56.0f);
+		bapi_tilemap_set_tile_height(map, MAP_WIDTH - 1, y, 56.0f);
+	}
+}
+
 static void build_map(bapi_tilemap_t map)
 {
 	for (int x = 0; x < MAP_WIDTH; x++) {
@@ -379,7 +392,22 @@ static void render_game25d(game_t *game)
 	bapi_camera3_controller_get(game->camera3_controller, &camera);
 
 	bapi_render25d_begin(&camera);
+	bapi_render25d_ground_rect((bapi_rect_t){0.0f, 0.0f, (float)(MAP_WIDTH * TILE_SIZE),
+											(float)(MAP_HEIGHT * TILE_SIZE)},
+							   0.0f, bapi_color(24, 30, 44, 255));
 	bapi_tilemap_draw25d(game->map);
+
+	/* Coins are 2D circles in the flat view; here they become billboards that
+	 * float slightly above the ground. */
+	float pulse = bapi_tween_value(game->coin_pulse);
+	for (int i = 0; i < COIN_COUNT; i++) {
+		if (game->coins[i].collected) continue;
+		bapi_vec2_t position = game->coins[i].position;
+		float		size	 = 14.0f * pulse;
+		bapi_render25d_sprite(NULL, (bapi_rect_t){0.0f, 0.0f, 1.0f, 1.0f},
+							  (bapi_vec3_t){position.x, position.y, 10.0f}, size, size,
+							  bapi_color(255, 210, 70, 255));
+	}
 
 	int roots = bapi_world_entity_count(game->world);
 	for (int i = 0; i < roots; i++) push_entity25d(bapi_world_get_entity(game->world, i));
@@ -494,6 +522,7 @@ static int init_game(game_t *game)
 		if (!game->map) return report_error("failed to create tilemap");
 		build_map(game->map);
 	}
+	apply_wall_heights(game->map);
 
 	game->timers = bapi_timer_manager_create();
 	if (!game->timers ||

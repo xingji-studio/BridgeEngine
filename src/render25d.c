@@ -35,12 +35,36 @@ static struct {
 	plat_vertex_t		  *vertices;
 	int					  *indices;
 	int					   vertex_capacity;
+	plat_texture_t		   white;
 	bapi_color_t		   ambient;
 	int					   fog_enabled;
 	bapi_color_t		   fog_color;
 	float				   fog_near;
 	float				   fog_far;
 } g_r25d;
+
+/* Quads without a sprite (ground tint fills, shadows) still need a texture for
+ * the platform geometry call, so they sample a 1x1 white texel. */
+static plat_texture_t r25d_white_texture(void)
+{
+	if (g_r25d.white != NULL) return g_r25d.white;
+
+	const plat_interface_t *plat = plat_get();
+	if (!plat || !plat->texture.create_texture || !plat->texture.update_texture) return NULL;
+
+	plat_texture_t texture = plat->texture.create_texture(
+		bapi_internal_get_renderer(), PLAT_PIXELFORMAT_ARGB8888, PLAT_TEXTUREACCESS_STREAMING, 1,
+		1);
+	if (texture == NULL) return NULL;
+
+	const uint32_t white = 0xFFFFFFFFu;
+	if (plat->texture.update_texture(texture, &white, (int)sizeof(white)) != 0) {
+		if (plat->texture.destroy_texture) plat->texture.destroy_texture(texture);
+		return NULL;
+	}
+	g_r25d.white = texture;
+	return texture;
+}
 
 static void r25d_reset_atmosphere(void)
 {
@@ -214,6 +238,25 @@ int bapi_render25d_shadow(bapi_vec3_t base, float radius, bapi_color_t color)
 	return bapi_r25d_push_quad(&item);
 }
 
+int bapi_render25d_ground_rect(bapi_rect_t rect, float z, bapi_color_t tint)
+{
+	if (!g_r25d.frame_open) return -1;
+	if (!(rect.w > 0.0f) || !(rect.h > 0.0f)) return -1;
+
+	bapi_r25d_item_t item;
+	memset(&item, 0, sizeof(item));
+	item.texture = NULL;
+	item.tint	 = tint;
+	item.layer	 = BAPI_R25D_LAYER_GROUND;
+	/* Floors are the backdrop: the largest depth is drawn first. */
+	item.depth		= 1.0e9f;
+	item.corners[0] = (bapi_vec3_t){rect.x, rect.y, z};
+	item.corners[1] = (bapi_vec3_t){rect.x + rect.w, rect.y, z};
+	item.corners[2] = (bapi_vec3_t){rect.x + rect.w, rect.y + rect.h, z};
+	item.corners[3] = (bapi_vec3_t){rect.x, rect.y + rect.h, z};
+	return bapi_r25d_push_quad(&item);
+}
+
 static int r25d_compare(const void *left, const void *right)
 {
 	const r25d_entry_t *a = (const r25d_entry_t *)left;
@@ -270,8 +313,15 @@ static void r25d_emit_run(const r25d_entry_t **run, int run_count)
 	bapi_texture_t texture = run[0]->item.texture;
 	int			   tex_w   = 1;
 	int			   tex_h   = 1;
-	if (texture) bapi_texture_get_size(texture, &tex_w, &tex_h);
-	plat_texture_t platform_texture = texture ? texture->platform_texture : NULL;
+	plat_texture_t platform_texture = NULL;
+	if (texture) {
+		bapi_texture_get_size(texture, &tex_w, &tex_h);
+		platform_texture = texture->platform_texture;
+	} else {
+		/* Untextured quad: sample a 1x1 white texel so tint drives the colour. */
+		platform_texture = r25d_white_texture();
+	}
+	if (platform_texture == NULL) return;
 	if (tex_w <= 0) tex_w = 1;
 	if (tex_h <= 0) tex_h = 1;
 

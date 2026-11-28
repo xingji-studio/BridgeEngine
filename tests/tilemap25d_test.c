@@ -42,8 +42,40 @@ static void capture_geometry(plat_renderer_t renderer, plat_texture_t texture,
 	g_capture.texture = texture;
 }
 
+static plat_texture_t g_white_handle = (plat_texture_t)(void *)0x7777;
+
+static plat_texture_t fake_create_texture(plat_renderer_t renderer, plat_pixel_format_t format,
+										  plat_texture_access_t access, int width, int height)
+{
+	(void)renderer;
+	(void)format;
+	(void)access;
+	(void)width;
+	(void)height;
+	return g_white_handle;
+}
+
+static int fake_update_texture(plat_texture_t texture, const void *pixels, int pitch)
+{
+	(void)texture;
+	(void)pixels;
+	(void)pitch;
+	return 0;
+}
+
+static void fake_destroy_texture(plat_texture_t texture)
+{
+	(void)texture;
+}
+
 static const plat_interface_t g_test_platform = {
 	.renderer	  = {.render_geometry_textured = capture_geometry},
+	.texture =
+		{
+			.create_texture	 = fake_create_texture,
+			.update_texture	 = fake_update_texture,
+			.destroy_texture = fake_destroy_texture,
+		},
 	.capabilities = 0,
 };
 
