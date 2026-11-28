@@ -331,9 +331,18 @@ static void set_atmosphere(demo_t *demo)
 
 static int g_show_hud = 1;
 
+/* The HUD carries values that change every frame (FPS, positions). Rebuilding
+ * those textures 60x/second churns the text cache for no visible benefit, so the
+ * strings refresh a few times per second instead. */
+#define HUD_REFRESH_INTERVAL 0.2f
+
 static void update_hud(demo_t *demo)
 {
 	if (!g_show_hud) return;
+
+	static float next_refresh = 0.0f;
+	if (demo->elapsed < next_refresh) return;
+	next_refresh = demo->elapsed + HUD_REFRESH_INTERVAL;
 
 	bapi_render25d_stats_t stats;
 	bapi_render25d_get_stats(&stats);

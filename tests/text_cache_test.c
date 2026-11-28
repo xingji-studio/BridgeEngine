@@ -9,6 +9,7 @@
 #include <string.h>
 #include <time.h>
 
+
 struct plat_font {
 	float size;
 };
@@ -210,6 +211,10 @@ static void render_texture(plat_renderer_t renderer, plat_texture_t texture, flo
 		   "position stays dynamic and layout uses text metrics");
 	g_draws++;
 }
+/* text.c defers evicted texture destruction until after the next present. */
+void bapi_text_flush_pending(void);
+
+/* The test platform clock advances past the grace period on every read. */
 static void draw(const char *text, float size, bapi_color_t color, float x, float y)
 {
 	g_expected_text	 = text;
@@ -218,6 +223,7 @@ static void draw(const char *text, float size, bapi_color_t color, float x, floa
 	g_expected_x	 = x;
 	g_expected_y	 = y;
 	bapi_draw_text(text, x, y, size, color);
+	bapi_text_flush_pending();
 }
 static void clear_cache(void)
 {
@@ -331,10 +337,21 @@ static void test_failures(void)
 	draw("small", -1e30f, WHITE, 0, 0);
 	clear_cache();
 }
+/* text.c defers evicted texture destruction until after the next present. */
+void bapi_text_flush_pending(void);
+
+/* Advances past the deferred-release grace period on every read. */
+static uint32_t fake_ticks(void)
+{
+	static uint32_t ticks = 0;
+	ticks += 20;
+	return ticks;
+}
+
 int main(int argc, char **argv)
 {
 	const plat_interface_t platform = {
-		.core	  = {.init = core_init, .quit = core_quit},
+		.core	  = {.init = core_init, .quit = core_quit, .get_ticks = fake_ticks},
 		.window	  = {.create_window = create_window, .destroy_window = destroy_window},
 		.renderer = {.create_renderer			 = create_renderer,
 					 .destroy_renderer			 = destroy_renderer,

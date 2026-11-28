@@ -22,3 +22,4 @@ void		   *bapi_internal_get_native_renderer(void);
 #ifdef __cplusplus
 }
 #endif
+
