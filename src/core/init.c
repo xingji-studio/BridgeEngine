@@ -148,6 +148,14 @@ bapi_renderer_backend_t bapi_engine_get_renderer_backend(void)
 	return BAPI_RENDERER_SDL;
 }
 
+const char *bapi_engine_get_renderer_name(void)
+{
+	const plat_interface_t *plat = plat_get();
+	if (plat == NULL || plat->get_renderer_name == NULL) return "unknown";
+	const char *name = plat->get_renderer_name();
+	return name != NULL ? name : "unknown";
+}
+
 int bapi_engine_init(const char *title, int width, int height)
 {
 	return bapi_engine_init_ex(title, width, height, BAPI_RENDERER_AUTO);

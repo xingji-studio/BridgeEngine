@@ -93,7 +93,9 @@ void bapi_frame_end(void)
 
 	bapi_render_present();
 
-	if (g_frame.target_fps > 0) {
+	/* With vsync the present call already paces the loop; sleeping again would
+	 * halve the frame rate. */
+	if (g_frame.target_fps > 0 && !bapi_get_vsync()) {
 		uint64_t budget_ns = 1000000000ull / (uint64_t)g_frame.target_fps;
 		uint64_t now	   = frame_now_ns();
 		uint64_t spent	   = now - g_frame.frame_start_ns;

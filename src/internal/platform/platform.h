@@ -131,6 +131,8 @@ typedef struct {
 	uint32_t			capabilities;
 	int (*set_renderer_backend)(int backend);
 	int (*get_renderer_backend)(void);
+	/* Optional: driver name of the active renderer ("opengl", "vulkan", ...). */
+	const char *(*get_renderer_name)(void);
 } plat_interface_t;
 
 #define PLAT_CAPABILITY_AUDIO 0x00000001u

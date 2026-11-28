@@ -240,6 +240,8 @@ typedef enum {
 int bapi_engine_init(const char *title, int width, int height);
 int bapi_engine_init_ex(const char *title, int width, int height, bapi_renderer_backend_t backend);
 bapi_renderer_backend_t bapi_engine_get_renderer_backend(void);
+/* Driver name of the active renderer ("opengl", "vulkan", ...) or "unknown". */
+const char *bapi_engine_get_renderer_name(void);
 /* Releases all engine resources; resource handles are invalid after this call. */
 void bapi_engine_quit(void);
 /* Borrowed handles; valid only from bapi_engine_init() through bapi_engine_quit(). */

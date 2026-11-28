@@ -36,6 +36,8 @@ static struct {
 	int					  *indices;
 	int					   vertex_capacity;
 	plat_texture_t		   white;
+	const r25d_entry_t	 **batch;
+	int					   batch_capacity;
 	bapi_color_t		   ambient;
 	int					   fog_enabled;
 	bapi_color_t		   fog_color;
@@ -406,7 +408,6 @@ void bapi_render25d_end(void)
 			}
 			r25d_emit_run(&batch[run_start], run_count);
 			g_r25d.stats.draw_calls++;
-			free(batch);
 		}
 	}
 

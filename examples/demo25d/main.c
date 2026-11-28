@@ -329,8 +329,12 @@ static void set_atmosphere(demo_t *demo)
 	}
 }
 
+static int g_show_hud = 1;
+
 static void update_hud(demo_t *demo)
 {
+	if (!g_show_hud) return;
+
 	bapi_render25d_stats_t stats;
 	bapi_render25d_get_stats(&stats);
 
@@ -355,6 +359,12 @@ static void update_hud(demo_t *demo)
 													 : "night";
 	snprintf(line, sizeof(line), "atmosphere %s", atmosphere);
 	bapi_draw_text(line, 20.0f, 104.0f, 14.0f, bapi_color(200, 200, 200, 255));
+
+	int renderer_backend = bapi_engine_get_renderer_backend();
+	snprintf(line, sizeof(line), "renderer %s (%s)  vsync %d",
+			 renderer_backend == BAPI_RENDERER_VULKAN ? "vulkan" : "sdl",
+			 bapi_engine_get_renderer_name(), bapi_get_vsync());
+	bapi_draw_text(line, 20.0f, 124.0f, 14.0f, bapi_color(140, 220, 255, 255));
 
 	bapi_draw_text("WASD move   SPACE jump   Q/E yaw   Z/X pitch   R/F zoom   1/2/3 light", 20.0f,
 				   (float)WINDOW_HEIGHT - 32.0f, 14.0f, bapi_color(170, 176, 190, 255));
@@ -391,10 +401,14 @@ int main(int argc, char **argv)
 {
 	/* The SDL_Renderer path is the stable default here; pass --vulkan to try the
 	 * SDL_GPU backend (it currently presents unstably on some drivers). */
-	bapi_renderer_backend_t backend = BAPI_RENDERER_SDL;
+	bapi_renderer_backend_t backend	 = BAPI_RENDERER_SDL;
+	int						vsync	 = 1;
+	int						show_hud = 1;
 	for (int i = 1; i < argc; i++) {
 		if (strcmp(argv[i], "--sdl") == 0) backend = BAPI_RENDERER_SDL;
 		if (strcmp(argv[i], "--vulkan") == 0) backend = BAPI_RENDERER_VULKAN;
+		if (strcmp(argv[i], "--no-vsync") == 0) vsync = 0;
+		if (strcmp(argv[i], "--no-hud") == 0) show_hud = 0;
 	}
 
 	BAPI_LOG_INIT_DEFAULT();
@@ -403,6 +417,9 @@ int main(int argc, char **argv)
 		return 1;
 	}
 	bapi_set_target_fps(60);
+	/* Without vsync a compositor shows torn frames as flicker. */
+	bapi_set_vsync(vsync);
+	g_show_hud = show_hud;
 	bapi_input_init();
 	bapi_text_init();
 

@@ -32,12 +32,12 @@ struct plat_io {
 
 /* The engine is single-instance, so one cached renderer is enough to map
  * window-space mouse events into logical render coordinates. */
-static SDL_Renderer			*g_event_renderer;
+static SDL_Renderer			 *g_event_renderer;
 static struct sdlgpu_context *g_event_gpu;
-static int					 g_logical_width;
-static int					 g_logical_height;
-static int					 g_requested_backend = SDL3_BACKEND_AUTO;
-static int					 g_actual_backend	 = SDL3_BACKEND_SDL;
+static int					  g_logical_width;
+static int					  g_logical_height;
+static int					  g_requested_backend = SDL3_BACKEND_AUTO;
+static int					  g_actual_backend	  = SDL3_BACKEND_SDL;
 
 void sdl3_set_requested_backend(int backend)
 {
@@ -498,12 +498,12 @@ static void sdl3_render_geometry_textured(plat_renderer_t renderer, plat_texture
 	if (!sdl_vertices) return;
 
 	for (int i = 0; i < vertex_count; i++) {
-		sdl_vertices[i].position.x = vertices[i].x;
-		sdl_vertices[i].position.y = vertices[i].y;
-		sdl_vertices[i].color.r	   = vertices[i].r / 255.0f;
-		sdl_vertices[i].color.g	   = vertices[i].g / 255.0f;
-		sdl_vertices[i].color.b	   = vertices[i].b / 255.0f;
-		sdl_vertices[i].color.a	   = vertices[i].a / 255.0f;
+		sdl_vertices[i].position.x	= vertices[i].x;
+		sdl_vertices[i].position.y	= vertices[i].y;
+		sdl_vertices[i].color.r		= vertices[i].r / 255.0f;
+		sdl_vertices[i].color.g		= vertices[i].g / 255.0f;
+		sdl_vertices[i].color.b		= vertices[i].b / 255.0f;
+		sdl_vertices[i].color.a		= vertices[i].a / 255.0f;
 		sdl_vertices[i].tex_coord.x = vertices[i].u;
 		sdl_vertices[i].tex_coord.y = vertices[i].v;
 	}
@@ -560,6 +560,16 @@ static int sdl3_platform_set_backend(int backend)
 	return 0;
 }
 
+static const char *sdl3_platform_get_renderer_name(void)
+{
+	if (g_event_gpu != NULL) return "vulkan";
+	if (g_event_renderer != NULL) {
+		const char *name = SDL_GetRendererName(g_event_renderer);
+		if (name != NULL) return name;
+	}
+	return "unknown";
+}
+
 static int sdl3_platform_get_backend(void)
 {
 	return sdl3_get_actual_backend();
@@ -579,8 +589,10 @@ static plat_texture_t sdl3_create_texture(plat_renderer_t renderer, plat_pixel_f
 	}
 
 	SDL_PixelFormat sdl_fmt = SDL_PIXELFORMAT_ARGB8888;
-	if (format == PLAT_PIXELFORMAT_ARGB8888) sdl_fmt = SDL_PIXELFORMAT_ARGB8888;
-	else return NULL;
+	if (format == PLAT_PIXELFORMAT_ARGB8888)
+		sdl_fmt = SDL_PIXELFORMAT_ARGB8888;
+	else
+		return NULL;
 
 	SDL_TextureAccess sdl_access = SDL_TEXTUREACCESS_STREAMING;
 	if (access == PLAT_TEXTUREACCESS_STREAMING) sdl_access = SDL_TEXTUREACCESS_STREAMING;
@@ -1123,8 +1135,9 @@ static void sdl3_log_critical(const char *fmt, ...)
 }
 
 static const plat_interface_t sdl3_interface = {
-	.capabilities = PLAT_CAPABILITY_AUDIO | PLAT_CAPABILITY_VIDEO,
+	.capabilities		  = PLAT_CAPABILITY_AUDIO | PLAT_CAPABILITY_VIDEO,
 	.set_renderer_backend = sdl3_platform_set_backend,
+	.get_renderer_name	  = sdl3_platform_get_renderer_name,
 	.get_renderer_backend = sdl3_platform_get_backend,
 	.core =
 		{
