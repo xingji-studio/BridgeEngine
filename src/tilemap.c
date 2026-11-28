@@ -14,8 +14,6 @@
 #define BAPI_TILEMAP_STEP_FACTOR	   0.5f
 #define BAPI_TILEMAP_REFINE_ITERATIONS 16
 
-
-
 static float tilemap_absf(float value)
 {
 	return value < 0.0f ? -value : value;
@@ -164,7 +162,45 @@ void bapi_tilemap_destroy(bapi_tilemap_t tilemap)
 	if (tilemap == NULL) return;
 	free(tilemap->tiles);
 	free(tilemap->solid);
+	free(tilemap->heights);
 	free(tilemap);
+}
+
+int bapi_tilemap_set_tile_height(bapi_tilemap_t tilemap, int x, int y, float height)
+{
+	if (tilemap == NULL) {
+		bapi_set_last_error("bapi_tilemap_set_tile_height: tilemap is NULL");
+		return -1;
+	}
+	if (x < 0 || y < 0 || x >= tilemap->width || y >= tilemap->height) {
+		bapi_set_last_error("bapi_tilemap_set_tile_height: tile (%d, %d) is out of bounds", x, y);
+		return -1;
+	}
+	/* Negative or NaN heights would invert the wall face; reject them. */
+	if (!(height >= 0.0f) || height > 1.0e6f) {
+		bapi_set_last_error("bapi_tilemap_set_tile_height: height %.4f is invalid", height);
+		return -1;
+	}
+
+	size_t count = (size_t)tilemap->width * (size_t)tilemap->height;
+	if (tilemap->heights == NULL) {
+		if (height == 0.0f) return 0; /* nothing to store yet */
+		tilemap->heights = calloc(count, sizeof(float));
+		if (tilemap->heights == NULL) {
+			bapi_set_last_error("bapi_tilemap_set_tile_height: out of memory");
+			return -1;
+		}
+	}
+
+	tilemap->heights[(size_t)y * (size_t)tilemap->width + (size_t)x] = height;
+	return 0;
+}
+
+float bapi_tilemap_get_tile_height(bapi_tilemap_t tilemap, int x, int y)
+{
+	if (tilemap == NULL || tilemap->heights == NULL) return 0.0f;
+	if (x < 0 || y < 0 || x >= tilemap->width || y >= tilemap->height) return 0.0f;
+	return tilemap->heights[(size_t)y * (size_t)tilemap->width + (size_t)x];
 }
 
 int bapi_tilemap_set_tileset(bapi_tilemap_t tilemap, bapi_texture_t texture, int columns)

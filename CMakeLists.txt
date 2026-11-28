@@ -124,6 +124,10 @@ set(BRIDGEENGINE_RENDER_SOURCES
 	src/input_action.c
 	src/tilemap.c
 	src/tilemap_io.c
+	src/tilemap25d.c
+	src/camera3.c
+	src/camera3_controller.c
+	src/render25d.c
 	src/animation.c
 	src/world_io.c
 	src/asset_manifest.c
@@ -649,6 +653,65 @@ if(BRIDGEENGINE_BUILD_TESTS)
 		"${CMAKE_CURRENT_SOURCE_DIR}/src"
 	)
 	add_test(NAME bridgeengine.collision COMMAND bridgeengine_collision_test)
+
+	add_executable(bridgeengine_camera3_test
+		tests/camera3_test.c
+		src/camera3.c
+		src/error.c
+	)
+	target_include_directories(bridgeengine_camera3_test PRIVATE
+		"${CMAKE_CURRENT_SOURCE_DIR}/include"
+		"${CMAKE_CURRENT_BINARY_DIR}/generated"
+		"${CMAKE_CURRENT_SOURCE_DIR}/src"
+	)
+	target_link_libraries(bridgeengine_camera3_test PRIVATE m)
+	add_test(NAME bridgeengine.camera3 COMMAND bridgeengine_camera3_test)
+
+	add_executable(bridgeengine_render25d_test
+		tests/render25d_test.c
+		src/render25d.c
+		src/camera3.c
+		src/platform/platform.c
+		src/error.c
+	)
+	target_include_directories(bridgeengine_render25d_test PRIVATE
+		"${CMAKE_CURRENT_SOURCE_DIR}/include"
+		"${CMAKE_CURRENT_BINARY_DIR}/generated"
+		"${CMAKE_CURRENT_SOURCE_DIR}/src"
+	)
+	target_link_libraries(bridgeengine_render25d_test PRIVATE m)
+	add_test(NAME bridgeengine.render25d COMMAND bridgeengine_render25d_test)
+
+	add_executable(bridgeengine_tilemap25d_test
+		tests/tilemap25d_test.c
+		src/tilemap25d.c
+		src/tilemap.c
+		src/render25d.c
+		src/camera3.c
+		src/platform/platform.c
+		src/error.c
+	)
+	target_include_directories(bridgeengine_tilemap25d_test PRIVATE
+		"${CMAKE_CURRENT_SOURCE_DIR}/include"
+		"${CMAKE_CURRENT_BINARY_DIR}/generated"
+		"${CMAKE_CURRENT_SOURCE_DIR}/src"
+	)
+	target_link_libraries(bridgeengine_tilemap25d_test PRIVATE m)
+	add_test(NAME bridgeengine.tilemap25d COMMAND bridgeengine_tilemap25d_test)
+
+	add_executable(bridgeengine_camera3_controller_test
+		tests/camera3_controller_test.c
+		src/camera3_controller.c
+		src/camera3.c
+		src/error.c
+	)
+	target_include_directories(bridgeengine_camera3_controller_test PRIVATE
+		"${CMAKE_CURRENT_SOURCE_DIR}/include"
+		"${CMAKE_CURRENT_BINARY_DIR}/generated"
+		"${CMAKE_CURRENT_SOURCE_DIR}/src"
+	)
+	target_link_libraries(bridgeengine_camera3_controller_test PRIVATE m)
+	add_test(NAME bridgeengine.camera3_controller COMMAND bridgeengine_camera3_controller_test)
 
 	add_executable(bridgeengine_tilemap_io_test
 		tests/tilemap_io_test.c

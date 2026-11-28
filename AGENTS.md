@@ -56,6 +56,10 @@ src/
   world_io.c            ← .bworld 实体树读写
   asset_manifest.c      ← assets.manifest 载入与缺失校验
   gameplay_io_stub.c    ← XJ380 无文件写入，序列化返回失败
+  camera3.c             ← 2.5D 正交相机：投影 / 反解 / 地面拾取
+  camera3_controller.c  ← 固定 yaw/pitch 的跟随相机
+  render25d.c           ← 延迟绘制：深度排序、裁剪、纹理分组、气氛
+  tilemap25d.c          ← 瓦片地面投影与高瓦片竖直面
 src/platform/sdl3/sdlgpu_renderer.c ← SDL_GPU/Vulkan 渲染器
 src/platform/sdl3/shaders/          ← GLSL 源与预编译 SPIR-V 头
   scene.c, level.c, button.c, xml_loader.c, log.c, io.c

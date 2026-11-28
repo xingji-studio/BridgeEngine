@@ -4,6 +4,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 
 #define WINDOW_WIDTH	 960
 #define WINDOW_HEIGHT	 540
@@ -34,26 +35,27 @@ typedef struct {
 } coin_t;
 
 typedef struct {
-	bapi_world_t			 world;
-	bapi_entity_t			 player;
-	bapi_entity_t			 slime;
-	bapi_tilemap_t			 map;
-	bapi_texture_t			 player_sheet;
-	bapi_animator_t			 animator;
-	bapi_timer_manager_t	 timers;
-	bapi_path_t				 slime_path;
-	bapi_camera_controller_t camera_controller;
-	bapi_collision_world_t	 collision;
-	bapi_tween_manager_t	 tweens;
-	bapi_tween_t			 coin_pulse;
-	bapi_particle_system_t	 dust;
-	bapi_ui_t				 hud;
-	coin_t					 coins[COIN_COUNT];
-	game_state_t			 state;
-	int						 coins_left;
-	int						 slime_path_index;
-	int						 repath_requested;
-	float					 elapsed;
+	bapi_world_t			  world;
+	bapi_entity_t			  player;
+	bapi_entity_t			  slime;
+	bapi_tilemap_t			  map;
+	bapi_texture_t			  player_sheet;
+	bapi_animator_t			  animator;
+	bapi_timer_manager_t	  timers;
+	bapi_path_t				  slime_path;
+	bapi_camera_controller_t  camera_controller;
+	bapi_camera3_controller_t camera3_controller;
+	bapi_collision_world_t	  collision;
+	bapi_tween_manager_t	  tweens;
+	bapi_tween_t			  coin_pulse;
+	bapi_particle_system_t	  dust;
+	bapi_ui_t				  hud;
+	coin_t					  coins[COIN_COUNT];
+	game_state_t			  state;
+	int						  coins_left;
+	int						  slime_path_index;
+	int						  repath_requested;
+	float					  elapsed;
 } game_t;
 
 static void set_label(bapi_ui_t ui, const char *id, const char *text)
@@ -259,6 +261,8 @@ static void update_game(game_t *game, float dt)
 	bapi_vec2_t player_position = bapi_entity_get_position(game->player);
 	bapi_camera_controller_update(game->camera_controller, dt, player_position.x,
 								  player_position.y);
+	bapi_camera3_controller_update(game->camera3_controller, dt, player_position.x,
+								   player_position.y);
 	bapi_particle_system_update(game->dust, dt);
 	bapi_tween_manager_update(game->tweens, dt);
 }
@@ -345,10 +349,58 @@ static void update_hud(game_t *game)
 	}
 }
 
+/* Recursively push one entity and its children into the 2.5D draw list. */
+static void push_entity25d(bapi_entity_t entity)
+{
+	if (!bapi_entity_is_visible(entity)) return;
+
+	bapi_texture_t texture = bapi_entity_get_texture(entity);
+	if (texture != NULL) {
+		bapi_rect_t source = bapi_entity_get_source(entity);
+		if (source.w > 0.0f && source.h > 0.0f) {
+			bapi_vec2_t position = bapi_entity_get_world_position(entity);
+			bapi_vec2_t scale	 = bapi_entity_get_world_scale(entity);
+			float		width	 = source.w * scale.x;
+			float		height	 = source.h * scale.y;
+			bapi_vec3_t base	 = {position.x, position.y, bapi_entity_get_elevation(entity)};
+			bapi_render25d_shadow(base, width * 0.35f, bapi_color(0, 0, 0, 90));
+			bapi_render25d_sprite(texture, source, base, width, height,
+								  bapi_entity_get_tint(entity));
+		}
+	}
+
+	int child_count = bapi_entity_get_child_count(entity);
+	for (int i = 0; i < child_count; i++) push_entity25d(bapi_entity_get_child(entity, i));
+}
+
+static void render_game25d(game_t *game)
+{
+	bapi_camera3_t camera;
+	bapi_camera3_controller_get(game->camera3_controller, &camera);
+
+	bapi_render25d_begin(&camera);
+	bapi_tilemap_draw25d(game->map);
+
+	int roots = bapi_world_entity_count(game->world);
+	for (int i = 0; i < roots; i++) push_entity25d(bapi_world_get_entity(game->world, i));
+	bapi_render25d_end();
+
+	update_hud(game);
+	bapi_ui_render(game->hud);
+	bapi_mouse_render();
+}
+
+static int g_render25d = 0;
+
 static void render_game(game_t *game)
 {
 	bapi_set_render_color(bapi_color(10, 12, 18, 255));
 	bapi_render_clear();
+
+	if (g_render25d) {
+		render_game25d(game);
+		return;
+	}
 
 	bapi_camera_t camera;
 	bapi_camera_controller_get_camera(game->camera_controller, &camera);
@@ -451,6 +503,12 @@ static int init_game(game_t *game)
 
 	game->camera_controller =
 		bapi_camera_controller_create((float)WINDOW_WIDTH, (float)WINDOW_HEIGHT);
+	game->camera3_controller =
+		bapi_camera3_controller_create((float)WINDOW_WIDTH, (float)WINDOW_HEIGHT);
+	if (!game->camera3_controller) return report_error("failed to create 2.5D camera");
+	bapi_camera3_controller_set_bounds(
+		game->camera3_controller,
+		(bapi_rect_t){0.0f, 0.0f, (float)(MAP_WIDTH * TILE_SIZE), (float)(MAP_HEIGHT * TILE_SIZE)});
 	if (!game->camera_controller) return report_error("failed to create camera controller");
 	bapi_camera_controller_set_bounds(
 		game->camera_controller,
@@ -517,8 +575,13 @@ static void destroy_game(game_t *game)
 	*game = (game_t){0};
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
+	/* --2.5d renders the same level data through the orthographic camera. */
+	for (int i = 1; i < argc; i++) {
+		if (strcmp(argv[i], "--2.5d") == 0 || strcmp(argv[i], "--25d") == 0) g_render25d = 1;
+	}
+
 	BAPI_LOG_INIT_DEFAULT();
 	if (bapi_engine_init("BridgeEngine Coin Runner", WINDOW_WIDTH, WINDOW_HEIGHT) != 0) {
 		fprintf(stderr, "engine init failed: %s\n", bapi_get_last_error());

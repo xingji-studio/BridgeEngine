@@ -221,8 +221,27 @@ ImGui 来自 docking 分支源码。构建时优先使用 `BRIDGEENGINE_IMGUI_SO
 
 默认布局：UI Kit 内置一套默认 docking 布局（顶部 Documents 标签条，左侧 Hierarchy/Palette 上下排列，中央 Viewport，右侧 Properties/Preview 上下排列）。布局版本号以自定义 `[EditorLayout]` settings 段持久化在 `imgui.ini` 里：当保存的版本早于当前版本（首次启动或升级后）自动应用一次默认布局并把版本号升到当前值，之后尊重用户自排的布局、绝不复写。`View > Reset Layout` 随时可手动恢复默认布局。
 
-## 后续 2.5D
+## 2.5D
 
-不要在 `src/draw.c` 中加入 2.5D 或世界坐标渲染；基础渲染 module 应保持为轻量的 2D 绘制层。
+不要在 `src/draw.c` 中加入 2.5D 或世界坐标渲染；基础渲染 module 保持为轻量的 2D 绘制层。
 
-未来的 2.5D 工作应位于独立 module，例如 `world25d` 或 `render25d`，并通过窄接口连接到现有 renderer 能力。
+2.5D 位于独立模块，通过窄接口接入现有 renderer 能力：
+
+| 文件 | 职责 |
+|---|---|
+| `src/camera3.c` | 正交基（yaw/pitch）、投影、反解与地面拾取 |
+| `src/render25d.c` | 延迟绘制列表：深度排序、视口裁剪、纹理分组、气氛着色 |
+| `src/tilemap25d.c` | 瓦片地面投影、高瓦片竖直面 |
+| `src/camera3_controller.c` | 固定 yaw/pitch 的跟随相机与边界钳制 |
+| `src/internal/engine/render25d_internal.h` | `render25d` 与 `tilemap25d` 的共享推入接口 |
+
+设计取舍：
+
+- **CPU 投影 + 画家算法**，不做深度缓冲。复用 `render_geometry_textured`，SDL_Renderer 与
+  SDL_GPU 两条路径都成立。
+- **正交投影**，不是透视。屏幕上的 tile 网格保持等距，拾取是线性的。
+- **深度键用 baseline-y**，让高墙与精灵共用一套排序。
+- 玩法层（碰撞、寻路、瓦片）完全不感知 2.5D；实体只多了一个 `elevation`。
+
+XJ380 不编译这几个模块（不在 `XJ380_C_SOURCES` 中），2D 路径也不引用它们，
+所以裸机侧零成本。

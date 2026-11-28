@@ -180,7 +180,7 @@ static int test_roundtrip_file(void)
 
 	char *content = read_file(path);
 	CHECK(content != NULL);
-	CHECK(strncmp(content, "BWORLD 1\n", 9) == 0);
+	CHECK(strncmp(content, "BWORLD 2\n", 9) == 0);
 	CHECK(strstr(content, "camera 12.5 -3.25 1.75\n") != NULL);
 	CHECK(strstr(content, "entity root\npos 1.5 -2.25\nrot 0.5\nscale 2 3\nvisible 1\n") != NULL);
 	CHECK(strstr(content, "sprite assets/hero.png 2 3 16 24\n") != NULL);
@@ -479,6 +479,159 @@ static int test_sprite_skip_and_save_errors(void)
 	return 0;
 }
 
+static int write_text_file(const char *path, const char *text)
+{
+	FILE  *file	  = fopen(path, "wb");
+	size_t length = strlen(text);
+	if (file == NULL) return -1;
+	if (fwrite(text, 1, length, file) != length) {
+		fclose(file);
+		return -1;
+	}
+	return fclose(file) == 0 ? 0 : -1;
+}
+
+static int count_occurrences(const char *text, const char *needle)
+{
+	int	   count = 0;
+	size_t step	 = strlen(needle);
+	if (step == 0) return 0;
+	for (const char *cursor = text; (cursor = strstr(cursor, needle)) != NULL; cursor += step) {
+		count++;
+	}
+	return count;
+}
+
+static bapi_entity_t find_root(bapi_world_t world, const char *name)
+{
+	int count = bapi_world_entity_count(world);
+	for (int i = 0; i < count; i++) {
+		bapi_entity_t entity	  = bapi_world_get_entity(world, i);
+		const char	 *entity_name = bapi_entity_get_name(entity);
+		if (entity_name != NULL && strcmp(entity_name, name) == 0) return entity;
+	}
+	return NULL;
+}
+
+static int test_elevation_roundtrip(void)
+{
+	const char *path = "world_io_test_elevation.bworld";
+	remove(path);
+
+	bapi_world_t world = bapi_world_create();
+	if (world == NULL) return 1;
+
+	bapi_entity_t tower = bapi_world_spawn(world, "tower");
+	if (tower == NULL) return 1;
+	bapi_entity_set_elevation(tower, 42.5f);
+
+	bapi_entity_t flag = bapi_world_spawn(world, "flag");
+	if (flag == NULL || bapi_entity_add_child(tower, flag) != 0) return 1;
+	bapi_entity_set_elevation(flag, -3.25f);
+
+	bapi_entity_t flat = bapi_world_spawn(world, "flat");
+	if (flat == NULL) return 1;
+	bapi_entity_set_elevation(flat, 0.0f);
+
+	CHECK(bapi_world_save(world, path) == 0);
+
+	char *content = read_file(path);
+	CHECK(content != NULL);
+	CHECK(strstr(content, "elev 42.5\n") != NULL);
+	CHECK(strstr(content, "elev -3.25\n") != NULL);
+	/* A zero elevation is omitted, so only the two non-zero nodes carry a line. */
+	CHECK(count_occurrences(content, "elev ") == 2);
+	free(content);
+
+	bapi_world_t loaded = bapi_world_create();
+	CHECK(loaded != NULL);
+	CHECK(bapi_world_load(loaded, path) == 0);
+
+	bapi_entity_t loaded_tower = find_root(loaded, "tower");
+	CHECK(loaded_tower != NULL);
+	CHECK(nearly_equal(bapi_entity_get_elevation(loaded_tower), 42.5f));
+
+	bapi_entity_t loaded_flag = bapi_entity_find_child(loaded_tower, "flag");
+	CHECK(loaded_flag != NULL);
+	CHECK(nearly_equal(bapi_entity_get_elevation(loaded_flag), -3.25f));
+
+	bapi_entity_t loaded_flat = find_root(loaded, "flat");
+	CHECK(loaded_flat != NULL);
+	CHECK(bapi_entity_get_elevation(loaded_flat) == 0.0f);
+
+	bapi_world_destroy(loaded);
+	bapi_world_destroy(world);
+	remove(path);
+	return 0;
+}
+
+static int test_v1_file_still_loads(void)
+{
+	const char *path = "world_io_test_v1.bworld";
+	const char *out	 = "world_io_test_v1_upgraded.bworld";
+	remove(path);
+	remove(out);
+
+	const char *v1 = "BWORLD 1\n"
+					 "camera 0 0 1\n"
+					 "entity hero\n"
+					 "pos 10 20\n"
+					 "rot 0\n"
+					 "scale 1 1\n"
+					 "visible 1\n"
+					 "tint 255 255 255 255\n"
+					 "end\n";
+	CHECK(write_text_file(path, v1) == 0);
+
+	bapi_world_t world = bapi_world_create();
+	CHECK(world != NULL);
+	CHECK(bapi_world_load(world, path) == 0);
+
+	bapi_entity_t hero = find_root(world, "hero");
+	CHECK(hero != NULL);
+	CHECK(nearly_equal(bapi_entity_get_position(hero).x, 10.0f));
+	CHECK(bapi_entity_get_elevation(hero) == 0.0f);
+
+	/* Re-saving upgrades the header to the current version. */
+	CHECK(bapi_world_save(world, out) == 0);
+	char *content = read_file(out);
+	CHECK(content != NULL);
+	CHECK(strncmp(content, "BWORLD 2\n", 9) == 0);
+	free(content);
+
+	bapi_world_destroy(world);
+	remove(path);
+	remove(out);
+	return 0;
+}
+
+static int test_editor_keys_ignored(void)
+{
+	const char *path = "world_io_test_editor_keys.bworld";
+	remove(path);
+
+	const char *text = "BWORLD 2\n"
+					   "entity hero\n"
+					   "id 42\n"
+					   "layer 3\n"
+					   "pos 1 2\n"
+					   "elev 5\n"
+					   "end\n";
+	CHECK(write_text_file(path, text) == 0);
+
+	bapi_world_t world = bapi_world_create();
+	CHECK(bapi_world_load(world, path) == 0);
+
+	bapi_entity_t hero = find_root(world, "hero");
+	CHECK(hero != NULL);
+	CHECK(nearly_equal(bapi_entity_get_position(hero).x, 1.0f));
+	CHECK(nearly_equal(bapi_entity_get_elevation(hero), 5.0f));
+
+	bapi_world_destroy(world);
+	remove(path);
+	return 0;
+}
+
 int main(void)
 {
 	remove("world_io_test_roundtrip.bworld");
@@ -490,6 +643,9 @@ int main(void)
 	if (test_rejections() != 0) return 1;
 	if (test_existing_world_and_file_errors() != 0) return 1;
 	if (test_sprite_skip_and_save_errors() != 0) return 1;
+	if (test_elevation_roundtrip() != 0) return 1;
+	if (test_v1_file_still_loads() != 0) return 1;
+	if (test_editor_keys_ignored() != 0) return 1;
 
 	printf("world_io_test: ok\n");
 	return 0;

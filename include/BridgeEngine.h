@@ -559,6 +559,9 @@ int	 bapi_entity_is_visible(bapi_entity_t entity);
 void bapi_entity_set_texture(bapi_entity_t entity, bapi_texture_t texture, bapi_rect_t source);
 void bapi_entity_set_tint(bapi_entity_t entity, bapi_color_t tint);
 
+void  bapi_entity_set_elevation(bapi_entity_t entity, float elevation);
+float bapi_entity_get_elevation(bapi_entity_t entity);
+
 bapi_texture_t bapi_entity_get_texture(bapi_entity_t entity);
 bapi_rect_t	   bapi_entity_get_source(bapi_entity_t entity);
 bapi_color_t   bapi_entity_get_tint(bapi_entity_t entity);
@@ -647,7 +650,11 @@ int				bapi_animator_is_finished(bapi_animator_t animator);
  * bapi_texture_load(), so a missing asset fails the load instead of rendering
  * an empty sprite.
  */
-#define BAPI_SERIALIZE_VERSION 1
+/* Highest serialization version readers accept. Each format writes its own
+ * current version and may stay behind it until the format itself changes. */
+#define BAPI_SERIALIZE_VERSION	   2
+#define BAPI_TILEMAP_FORMAT_VERSION 1
+#define BAPI_WORLD_FORMAT_VERSION   2
 
 int			   bapi_tilemap_save(bapi_tilemap_t tilemap, const char *filepath);
 bapi_tilemap_t bapi_tilemap_load(const char *filepath);
@@ -678,6 +685,94 @@ int bapi_asset_manifest_verify(bapi_asset_manifest_t manifest, const char *root,
 							   int *checked);
 /* Path of the first entry reported missing by the last verify, or NULL. */
 const char *bapi_asset_manifest_first_missing(bapi_asset_manifest_t manifest);
+
+/* --- 2.5D camera ---------------------------------------------------------
+ * Orthographic projection with a fixed yaw/pitch, so gameplay keeps living on
+ * the (x, y) plane and 2.5D is purely presentation. z is world height.
+ */
+typedef struct {
+	float x;
+	float y;
+	float z;
+} bapi_vec3_t;
+
+typedef struct {
+	bapi_vec3_t target;
+	float		yaw;   /* rotation around z, radians */
+	float		pitch; /* 0 = top-down, ~0.7 = oblique */
+	float		zoom;  /* pixels per world unit */
+	float		viewport_width;
+	float		viewport_height;
+	float		near_z;
+	float		far_z;
+} bapi_camera3_t;
+
+#define BAPI_CAMERA3_DEFAULT_YAW   0.7853982f /* 45 degrees */
+#define BAPI_CAMERA3_DEFAULT_PITCH 0.6981317f /* 40 degrees */
+
+void		bapi_camera3_init(bapi_camera3_t *camera, float viewport_width, float viewport_height);
+bapi_vec2_t bapi_camera3_world_to_screen(const bapi_camera3_t *camera, bapi_vec3_t world);
+bapi_vec3_t bapi_camera3_world_to_view(const bapi_camera3_t *camera, bapi_vec3_t world);
+/* Depth along the view direction; larger means farther from the camera. */
+float bapi_camera3_depth_of(const bapi_camera3_t *camera, bapi_vec3_t world);
+void  bapi_camera3_screen_to_ray(const bapi_camera3_t *camera, float screen_x, float screen_y,
+								 bapi_vec3_t *out_origin, bapi_vec3_t *out_direction);
+/* Intersects the screen point with the z = 0 ground plane. Returns 0 on success. */
+int bapi_camera3_screen_to_ground(const bapi_camera3_t *camera, float screen_x, float screen_y,
+								  bapi_vec2_t *out_ground);
+
+/* --- 2.5D deferred renderer ----------------------------------------------
+ * Immediate 2D drawing has no global ordering, so 2.5D collects sprite quads
+ * into a draw list, sorts by depth key, then emits batched textured quads
+ * through the existing geometry slot. One begin/end per frame.
+ */
+typedef struct {
+	int submitted;		  /* sprites accepted by the list */
+	int emitted;		  /* sprites that survived culling */
+	int draw_calls;		  /* geometry submissions after texture grouping */
+	int texture_switches; /* texture changes inside the sorted run */
+} bapi_render25d_stats_t;
+
+void bapi_render25d_begin(const bapi_camera3_t *camera);
+/* base is the sprite's ground contact point; size is width/height in world units. */
+int	 bapi_render25d_sprite(bapi_texture_t texture, bapi_rect_t source, bapi_vec3_t base, float width,
+						   float height, bapi_color_t tint);
+/* Flat ellipse on the ground plane, drawn before sprites at the same depth. */
+int bapi_render25d_shadow(bapi_vec3_t base, float radius, bapi_color_t color);
+void bapi_render25d_end(void);
+void bapi_render25d_get_stats(bapi_render25d_stats_t *out_stats);
+/* Drops any pending draw list without drawing (error paths, scene switches). */
+void bapi_render25d_reset(void);
+
+/* --- 2.5D atmosphere ------------------------------------------------------
+ * Ambient multiplies every queued tint; fog blends towards a colour by depth.
+ * Both are per-frame state: call them between begin and end.
+ */
+void bapi_render25d_set_ambient(bapi_color_t color);
+void bapi_render25d_set_fog(bapi_color_t color, float near_depth, float far_depth);
+void bapi_render25d_clear_atmosphere(void);
+
+/* --- 2.5D tilemap --------------------------------------------------------
+ * Tall tiles get a vertical face so they can occlude sprites correctly.
+ */
+int  bapi_tilemap_set_tile_height(bapi_tilemap_t tilemap, int x, int y, float height);
+float bapi_tilemap_get_tile_height(bapi_tilemap_t tilemap, int x, int y);
+/* Projects the ground plane and tall-tile faces into the active 2.5D list. */
+void bapi_tilemap_draw25d(bapi_tilemap_t tilemap);
+
+/* --- 2.5D camera controller ---------------------------------------------- */
+typedef struct bapi_camera3_controller_internal *bapi_camera3_controller_t;
+
+bapi_camera3_controller_t bapi_camera3_controller_create(float viewport_width,
+														 float viewport_height);
+void					  bapi_camera3_controller_destroy(bapi_camera3_controller_t controller);
+void					  bapi_camera3_controller_set_bounds(bapi_camera3_controller_t controller,
+														bapi_rect_t bounds);
+void bapi_camera3_controller_set_zoom(bapi_camera3_controller_t controller, float zoom);
+void bapi_camera3_controller_snap(bapi_camera3_controller_t controller, float x, float y);
+int	 bapi_camera3_controller_update(bapi_camera3_controller_t controller, float delta_time, float x,
+									float y);
+void bapi_camera3_controller_get(bapi_camera3_controller_t controller, bapi_camera3_t *out_camera);
 
 /* --- Grid pathfinding ---------------------------------------------------
  * A* over a bapi_tilemap_t. Solid tiles are blocked. The returned path

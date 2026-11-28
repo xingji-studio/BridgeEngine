@@ -130,6 +130,9 @@ static int wio_write_entity(FILE *file, bapi_entity_t entity)
 
 	if (fprintf(file, "visible %d\n", bapi_entity_is_visible(entity) ? 1 : 0) < 0) return -1;
 
+	float elevation = bapi_entity_get_elevation(entity);
+	if (elevation != 0.0f && fprintf(file, "elev %g\n", elevation) < 0) return -1;
+
 	bapi_texture_t texture = bapi_entity_get_texture(entity);
 	if (texture != NULL) {
 		const char *path = bapi_texture_get_path(texture);
@@ -195,7 +198,7 @@ int bapi_world_save(bapi_world_t world, const char *filepath)
 #endif
 
 	int ok = 1;
-	if (fprintf(file, "BWORLD %d\n", BAPI_SERIALIZE_VERSION) < 0) ok = 0;
+	if (fprintf(file, "BWORLD %d\n", BAPI_WORLD_FORMAT_VERSION) < 0) ok = 0;
 
 	bapi_camera_t camera;
 	bapi_world_get_camera(world, &camera);
@@ -247,7 +250,8 @@ static void wio_rollback(bapi_world_t world, int base_count)
 static int wio_is_entity_key(const char *key)
 {
 	return strcmp(key, "pos") == 0 || strcmp(key, "rot") == 0 || strcmp(key, "scale") == 0 ||
-		   strcmp(key, "visible") == 0 || strcmp(key, "sprite") == 0 || strcmp(key, "tint") == 0;
+		   strcmp(key, "visible") == 0 || strcmp(key, "sprite") == 0 || strcmp(key, "tint") == 0 ||
+		   strcmp(key, "elev") == 0;
 }
 
 static int wio_parse_entity_fields(bapi_entity_t entity, const char *key, char *cursor, int line)
@@ -290,6 +294,16 @@ static int wio_parse_entity_fields(bapi_entity_t entity, const char *key, char *
 			return -1;
 		}
 		bapi_entity_set_visible(entity, visible);
+		return 0;
+	}
+
+	if (strcmp(key, "elev") == 0) {
+		float elevation = 0.0f;
+		if (wio_read_float(&cursor, &elevation) != 0) {
+			bapi_set_last_error("world: invalid 'elev' on line %d", line);
+			return -1;
+		}
+		bapi_entity_set_elevation(entity, elevation);
 		return 0;
 	}
 

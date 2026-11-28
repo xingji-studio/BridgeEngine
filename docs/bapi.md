@@ -1413,6 +1413,77 @@ int	 bapi_ui_component_set_relative(bapi_ui_component_t component, int relative)
 - 这些属性与 XML 双向持久化一致：`slider` / `progress` 的 `step`（非 1 时）随 `min` / `max` /
   `value` 一起写出；`columns`、`radius`、`sides`、`checked`、`relative` 按非默认值写出。
 
+## 2.5D 渲染
+
+玩法仍然跑在 (x, y) 地面平面上，`z` 表示世界高度；2.5D 只是表现层。
+
+### 相机
+
+```c
+bapi_camera3_t camera;
+bapi_camera3_init(&camera, 1280.0f, 720.0f);   /* yaw 45°, pitch 40° */
+camera.zoom = 1.5f;
+
+bapi_vec2_t screen = bapi_camera3_world_to_screen(&camera, (bapi_vec3_t){x, y, z});
+float       depth  = bapi_camera3_depth_of(&camera, (bapi_vec3_t){x, y, z});
+
+bapi_vec2_t ground;
+bapi_camera3_screen_to_ground(&camera, mouse_x, mouse_y, &ground);   /* 拾取 */
+```
+
+正交基（`right` / `up` / `forward`），没有透视，所以瓦片网格在屏幕上保持等距：
+
+```text
+screen_x = w/2 + dot(world-target, right)   * zoom
+screen_y = h/2 - dot(world-target, up)      * zoom
+depth    = dot(world-target, forward)       大 = 远
+```
+
+`pitch` 必须落在 `(0, π/2)`：俯视时地面退化成一条线，`screen_to_ground()` 会返回 -1。
+
+### 延迟绘制
+
+立即绘制的 2D API 没有全局排序能力，2.5D 用一次 begin/end 收集、排序、批量提交：
+
+```c
+bapi_render25d_begin(&camera);
+bapi_tilemap_draw25d(map);
+bapi_render25d_shadow(base, 8.0f, bapi_color(0, 0, 0, 90));
+bapi_render25d_sprite(texture, source, base, width, height, tint);
+bapi_render25d_end();
+```
+
+- `base` 是精灵与地面的接触点；深度键用 `base.y`，不是中心点
+- 排序：图层升序 → 深度降序（远的先画）→ 插入序号（保证确定性）
+- 图层：地面层永远在物体层之前
+- 相同纹理的连续项合并成一次 `render_geometry_textured`
+- 视口外的四边形被裁剪，不计入 `emitted`
+
+统计：
+
+```c
+bapi_render25d_stats_t stats;
+bapi_render25d_get_stats(&stats);   /* submitted / emitted / draw_calls / texture_switches */
+```
+
+### 瓦片高度
+
+```c
+bapi_tilemap_set_tile_height(map, x, y, 48.0f);   /* 0 = 平面瓦片 */
+```
+
+高度 > 0 的瓦片会生成顶面 + 竖直侧面；侧面进入物体层，因此高墙能正确遮挡精灵。
+高度数组按需分配，2D 游戏不会为此付费。`.btm` 目前不保存高度（运行时数据）。
+
+### 气氛
+
+```c
+bapi_render25d_set_ambient(bapi_color(180, 190, 220, 255));  /* 乘到 tint 上 */
+bapi_render25d_set_fog(bapi_color(30, 40, 60, 255), 0.0f, 1200.0f);
+```
+
+两者都是每帧状态，`begin()` 会重置。
+
 ## 序列化与资产清单
 
 ### Tilemap `.btm`

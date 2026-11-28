@@ -16,18 +16,20 @@ typedef struct {
 } entity_matrix_t;
 
 struct bapi_entity_internal {
-	char			  name[ENTITY_MAX_NAME + 1];
-	void			 *user_data;
+	char				  name[ENTITY_MAX_NAME + 1];
+	void				 *user_data;
 	bapi_entity_update_fn update;
 
 	bapi_vec2_t position;
 	float		rotation;
 	bapi_vec2_t scale;
+	/* World height for the 2.5D projection. The 2D draw path ignores it. */
+	float elevation;
 
-	int			 visible;
+	int			   visible;
 	bapi_texture_t texture;
-	bapi_rect_t	 source;
-	bapi_color_t tint;
+	bapi_rect_t	   source;
+	bapi_color_t   tint;
 
 	bapi_entity_t  parent;
 	bapi_entity_t *children;
@@ -190,7 +192,7 @@ int bapi_entity_add_child(bapi_entity_t parent, bapi_entity_t child)
 	if (entity_is_ancestor(child, parent)) return -1;
 
 	if (parent->child_count >= parent->child_capacity) {
-		int			  new_capacity = parent->child_capacity == 0 ? 4 : parent->child_capacity * 2;
+		int			   new_capacity = parent->child_capacity == 0 ? 4 : parent->child_capacity * 2;
 		bapi_entity_t *grown = realloc(parent->children, (size_t)new_capacity * sizeof(*grown));
 		if (grown == NULL) return -1;
 		parent->children	   = grown;
@@ -259,6 +261,17 @@ void bapi_entity_set_texture(bapi_entity_t entity, bapi_texture_t texture, bapi_
 	entity->source	= source;
 }
 
+void bapi_entity_set_elevation(bapi_entity_t entity, float elevation)
+{
+	if (entity == NULL) return;
+	entity->elevation = elevation;
+}
+
+float bapi_entity_get_elevation(bapi_entity_t entity)
+{
+	return entity ? entity->elevation : 0.0f;
+}
+
 bapi_texture_t bapi_entity_get_texture(bapi_entity_t entity)
 {
 	return entity ? entity->texture : NULL;
@@ -302,15 +315,15 @@ void bapi_entity_draw(bapi_entity_t entity)
 	if (entity->texture != NULL) {
 		int width = 0, height = 0;
 		bapi_texture_get_size(entity->texture, &width, &height);
-		float source_width  = entity->source.w > 0.0f ? entity->source.w : (float)width;
+		float source_width	= entity->source.w > 0.0f ? entity->source.w : (float)width;
 		float source_height = entity->source.h > 0.0f ? entity->source.h : (float)height;
 
 		bapi_texture_draw_t params =
 			bapi_texture_draw_default((bapi_rect_t){0.0f, 0.0f, source_width, source_height});
-		params.src	  = entity->source;
+		params.src	   = entity->source;
 		params.pivot_x = 0.5f;
 		params.pivot_y = 0.5f;
-		params.tint	  = entity->tint;
+		params.tint	   = entity->tint;
 		bapi_texture_draw(entity->texture, &params);
 	}
 

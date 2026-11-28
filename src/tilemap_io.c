@@ -169,7 +169,7 @@ static char *btm_copy_token(const char *token, size_t token_len)
 
 static int btm_write_body(FILE *file, bapi_tilemap_t tilemap)
 {
-	if (fprintf(file, "BTM %d\n", BAPI_SERIALIZE_VERSION) < 0) return -1;
+	if (fprintf(file, "BTM %d\n", BAPI_TILEMAP_FORMAT_VERSION) < 0) return -1;
 	if (fprintf(file, "size %d %d\n", tilemap->width, tilemap->height) < 0) return -1;
 	if (fprintf(file, "tile %d %d\n", tilemap->tile_width, tilemap->tile_height) < 0) {
 		return -1;

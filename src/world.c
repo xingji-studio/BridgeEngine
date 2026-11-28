@@ -158,6 +158,20 @@ void bapi_world_destroy(bapi_world_t world)
 	free(world);
 }
 
+/* An entity that was adopted by a parent is owned by that parent from then on.
+ * Dropping it from the root list keeps update, draw and save from visiting it
+ * twice. The entity itself is left alone: the parent destroys it. */
+static void world_sync_roots(bapi_world_t world)
+{
+	int write = 0;
+	for (int read = 0; read < world->root_count; read++) {
+		bapi_entity_t entity = world->roots[read];
+		if (bapi_entity_get_parent(entity) != NULL) continue;
+		world->roots[write++] = entity;
+	}
+	world->root_count = write;
+}
+
 bapi_entity_t bapi_world_spawn(bapi_world_t world, const char *name)
 {
 	if (world == NULL) return NULL;
@@ -198,6 +212,7 @@ void bapi_world_despawn(bapi_world_t world, bapi_entity_t entity)
 void bapi_world_update(bapi_world_t world, float delta_time)
 {
 	if (world == NULL || world->paused) return;
+	world_sync_roots(world);
 	if (world->root_count == 0) {
 		world_flush_pending(world);
 		return;
@@ -238,6 +253,7 @@ void bapi_world_draw(bapi_world_t world)
 	if (world == NULL) return;
 
 	bapi_apply_camera(&world->camera);
+	world_sync_roots(world);
 	for (int i = 0; i < world->root_count; i++) {
 		bapi_entity_draw(world->roots[i]);
 	}
@@ -261,12 +277,16 @@ void bapi_world_get_camera(bapi_world_t world, bapi_camera_t *out_camera)
 
 int bapi_world_entity_count(bapi_world_t world)
 {
-	return world != NULL ? world->root_count : 0;
+	if (world == NULL) return 0;
+	world_sync_roots(world);
+	return world->root_count;
 }
 
 bapi_entity_t bapi_world_get_entity(bapi_world_t world, int index)
 {
-	if (world == NULL || index < 0 || index >= world->root_count) return NULL;
+	if (world == NULL) return NULL;
+	world_sync_roots(world);
+	if (index < 0 || index >= world->root_count) return NULL;
 	return world->roots[index];
 }
 
