@@ -69,7 +69,7 @@ static void fake_destroy_texture(plat_texture_t texture)
 }
 
 static const plat_interface_t g_test_platform = {
-	.renderer	  = {.render_geometry_textured = capture_geometry},
+	.renderer = {.render_geometry_textured = capture_geometry},
 	.texture =
 		{
 			.create_texture	 = fake_create_texture,

@@ -1336,6 +1336,16 @@ if(BRIDGEENGINE_BUILD_EXAMPLES)
 	target_link_libraries(bridgeengine_log_example PRIVATE ${BRIDGEENGINE_EXAMPLE_LINK_TARGET})
 	bridgeengine_copy_runtime_assets(bridgeengine_log_example)
 
+	# Dedicated 2.5D showcase: orthographic camera, tile heights, atmosphere.
+	if(TARGET bridgeengine_static OR TARGET bridgeengine_shared)
+		add_executable(bridgeengine_demo25d_example examples/demo25d/main.c)
+		target_link_libraries(bridgeengine_demo25d_example PRIVATE ${BRIDGEENGINE_EXAMPLE_LINK_TARGET})
+		if(UNIX)
+			target_link_libraries(bridgeengine_demo25d_example PRIVATE m)
+		endif()
+		bridgeengine_copy_runtime_assets(bridgeengine_demo25d_example)
+	endif()
+
 	add_executable(bridgeengine_vertical_slice_example examples/vertical_slice/main.c)
 	target_link_libraries(bridgeengine_vertical_slice_example PRIVATE ${BRIDGEENGINE_EXAMPLE_LINK_TARGET})
 	if(UNIX)

@@ -105,22 +105,64 @@ void bapi_tilemap_draw25d(bapi_tilemap_t map)
 			};
 			tile25d_push(map, ground, (bapi_rect_t){u0, v0, u1 - u0, v1 - v0},
 						 BAPI_R25D_LAYER_GROUND, bottom, tint);
+		}
+	}
 
-			if (height <= 0.0f) continue;
+	/* Second pass: one vertical face per horizontal run of equal-height tiles.
+	 * Per-tile faces would zigzag along a wall because every tile sits at a
+	 * different depth; a run shares one near edge and reads as a solid strip. */
+	for (int y = 0; y < map->height; y++) {
+		int x = 0;
+		while (x < map->width) {
+			float height  = map->heights != NULL
+								? map->heights[(size_t)y * (size_t)map->width + (size_t)x]
+								: 0.0f;
+			int	  tile_id = map->tiles[(size_t)y * (size_t)map->width + (size_t)x];
+			if (height <= 0.0f || tile_id < 0) {
+				x++;
+				continue;
+			}
 
-			/* Vertical face on the bottom edge, from the ground up to `height`. */
+			int run_end = x;
+			while (run_end + 1 < map->width) {
+				size_t index = (size_t)y * (size_t)map->width + (size_t)(run_end + 1);
+				if (map->tiles[index] < 0 || map->heights == NULL ||
+					map->heights[index] != height) {
+					break;
+				}
+				run_end++;
+			}
+
+			float top	= (float)y * tile_height;
+			float left	= (float)x * tile_width;
+			float right = (float)(run_end + 1) * tile_width;
+
+			float u0, v0, u1, v1;
+			tile25d_uv(map, tile_id, &u0, &v0, &u1, &v1);
+
+			bapi_color_t tint;
+			if (map->tileset != NULL) {
+				tint = (bapi_color_t){255, 255, 255, 255};
+			} else {
+				tile25d_palette(tile_id, &tint);
+			}
 			bapi_color_t face_tint = tint;
 			face_tint.r			   = (uint8_t)(tint.r * 3 / 4);
 			face_tint.g			   = (uint8_t)(tint.g * 3 / 4);
 			face_tint.b			   = (uint8_t)(tint.b * 3 / 4);
-			bapi_vec3_t face[4]	   = {
-				{left, bottom, height},
-				{right, bottom, height},
-				{right, bottom, 0.0f},
-				{left, bottom, 0.0f},
+
+			/* The camera looks from smaller y towards larger y, so the near edge
+			 * is `top`; a face on the far edge would cover the top quad. */
+			bapi_vec3_t face[4] = {
+				{left, top, height},
+				{right, top, height},
+				{right, top, 0.0f},
+				{left, top, 0.0f},
 			};
 			tile25d_push(map, face, (bapi_rect_t){u0, v0, u1 - u0, v1 - v0}, BAPI_R25D_LAYER_OBJECT,
-						 bottom, face_tint);
+						 top, face_tint);
+
+			x = run_end + 1;
 		}
 	}
 }

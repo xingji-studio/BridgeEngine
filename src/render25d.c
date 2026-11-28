@@ -52,9 +52,9 @@ static plat_texture_t r25d_white_texture(void)
 	const plat_interface_t *plat = plat_get();
 	if (!plat || !plat->texture.create_texture || !plat->texture.update_texture) return NULL;
 
-	plat_texture_t texture = plat->texture.create_texture(
-		bapi_internal_get_renderer(), PLAT_PIXELFORMAT_ARGB8888, PLAT_TEXTUREACCESS_STREAMING, 1,
-		1);
+	plat_texture_t texture =
+		plat->texture.create_texture(bapi_internal_get_renderer(), PLAT_PIXELFORMAT_ARGB8888,
+									 PLAT_TEXTUREACCESS_STREAMING, 1, 1);
 	if (texture == NULL) return NULL;
 
 	const uint32_t white = 0xFFFFFFFFu;
@@ -229,8 +229,8 @@ int bapi_render25d_shadow(bapi_vec3_t base, float radius, bapi_color_t color)
 	item.texture = NULL;
 	item.tint	 = color;
 	item.layer	 = BAPI_R25D_LAYER_GROUND;
-	/* Just behind the sprite that shares this baseline. */
-	item.depth		= base.y - 0.001f;
+	/* Same baseline as its sprite; the ground layer draws it first. */
+	item.depth		= base.y;
 	item.corners[0] = (bapi_vec3_t){base.x - radius, base.y - radius, base.z};
 	item.corners[1] = (bapi_vec3_t){base.x + radius, base.y - radius, base.z};
 	item.corners[2] = (bapi_vec3_t){base.x + radius, base.y + radius, base.z};
@@ -262,9 +262,11 @@ static int r25d_compare(const void *left, const void *right)
 	const r25d_entry_t *a = (const r25d_entry_t *)left;
 	const r25d_entry_t *b = (const r25d_entry_t *)right;
 
-	if (a->item.layer != b->item.layer) return a->item.layer < b->item.layer ? -1 : 1;
-	/* Painter's algorithm: larger depth is farther, so it must be drawn first. */
+	/* Painter's algorithm: larger depth is farther, so it must be drawn first.
+	 * The layer only breaks ties at equal depth, which keeps a floor quad under the
+	 * walls standing on it and a shadow under its own sprite. */
 	if (a->item.depth != b->item.depth) return a->item.depth > b->item.depth ? -1 : 1;
+	if (a->item.layer != b->item.layer) return a->item.layer < b->item.layer ? -1 : 1;
 	if (a->sequence != b->sequence) return a->sequence < b->sequence ? -1 : 1;
 	return 0;
 }
@@ -310,9 +312,9 @@ static void r25d_emit_run(const r25d_entry_t **run, int run_count)
 	const plat_interface_t *plat = plat_get();
 	if (!plat || !plat->renderer.render_geometry_textured) return;
 
-	bapi_texture_t texture = run[0]->item.texture;
-	int			   tex_w   = 1;
-	int			   tex_h   = 1;
+	bapi_texture_t texture			= run[0]->item.texture;
+	int			   tex_w			= 1;
+	int			   tex_h			= 1;
 	plat_texture_t platform_texture = NULL;
 	if (texture) {
 		bapi_texture_get_size(texture, &tex_w, &tex_h);

@@ -87,7 +87,7 @@ static void fake_destroy_texture(plat_texture_t texture)
 }
 
 static const plat_interface_t g_test_platform = {
-	.renderer	  = {.render_geometry_textured = capture_geometry},
+	.renderer = {.render_geometry_textured = capture_geometry},
 	.texture =
 		{
 			.create_texture	 = fake_create_texture,
@@ -324,8 +324,8 @@ static void test_ground_rect(void)
 	CHECK(bapi_render25d_ground_rect((bapi_rect_t){-100, -100, 200, 200}, 0.0f,
 									 bapi_color(10, 20, 30, 255)) == 0);
 	/* degenerate rects are rejected */
-	CHECK(bapi_render25d_ground_rect((bapi_rect_t){0, 0, 0, 10}, 0.0f,
-									 bapi_color(1, 1, 1, 255)) == -1);
+	CHECK(bapi_render25d_ground_rect((bapi_rect_t){0, 0, 0, 10}, 0.0f, bapi_color(1, 1, 1, 255)) ==
+		  -1);
 	bapi_render25d_sprite(texture_at(0), (bapi_rect_t){0, 0, 8, 8}, (bapi_vec3_t){0.0f, 0.0f, 0.0f},
 						  8.0f, 8.0f, bapi_color(255, 0, 0, 255));
 	bapi_render25d_end();
