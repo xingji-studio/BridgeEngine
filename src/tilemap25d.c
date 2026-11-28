@@ -80,6 +80,11 @@ void bapi_tilemap_draw25d(bapi_tilemap_t map)
 			int tile_id = map->tiles[(size_t)y * (size_t)map->width + (size_t)x];
 			if (tile_id < 0) continue;
 
+			/* Skip tiles whose ground footprint is well outside the viewport. */
+			bapi_vec3_t center = {(float)x * tile_width + tile_width * 0.5f,
+								  (float)y * tile_height + tile_height * 0.5f, 0.0f};
+			if (!bapi_r25d_visible(center, tile_width * 3.0f)) continue;
+
 			float height = map->heights != NULL
 							   ? map->heights[(size_t)y * (size_t)map->width + (size_t)x]
 							   : 0.0f;

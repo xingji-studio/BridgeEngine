@@ -20,3 +20,9 @@ typedef struct {
 
 /* Queues one projected quad. Returns 0 on success, -1 when no frame is open. */
 int bapi_r25d_push_quad(const bapi_r25d_item_t *item);
+
+/* Camera of the open frame, or NULL when no frame is open. */
+const bapi_camera3_t *bapi_r25d_camera(void);
+
+/* Cheap screen-space test used to skip tiles outside the viewport. */
+int bapi_r25d_visible(bapi_vec3_t world, float margin);

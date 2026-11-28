@@ -198,6 +198,26 @@ int bapi_r25d_push_quad(const bapi_r25d_item_t *item)
 	return 0;
 }
 
+const bapi_camera3_t *bapi_r25d_camera(void)
+{
+	return g_r25d.frame_open ? &g_r25d.camera : NULL;
+}
+
+int bapi_r25d_visible(bapi_vec3_t world, float margin)
+{
+	if (!g_r25d.frame_open) return 1;
+
+	bapi_vec2_t screen = bapi_camera3_world_to_screen(&g_r25d.camera, world);
+	if (!isfinite(screen.x) || !isfinite(screen.y)) return 0;
+
+	float width	 = g_r25d.camera.viewport_width;
+	float height = g_r25d.camera.viewport_height;
+	if (width <= 0.0f || height <= 0.0f) return 1;
+
+	return !(screen.x < -margin || screen.x > width + margin || screen.y < -margin ||
+			 screen.y > height + margin);
+}
+
 int bapi_render25d_sprite(bapi_texture_t texture, bapi_rect_t source, bapi_vec3_t base, float width,
 						  float height, bapi_color_t tint)
 {

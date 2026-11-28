@@ -519,7 +519,9 @@ static plat_texture_t sdl3_create_texture_from_surface(plat_renderer_t renderer,
 	if (!renderer || !surface) return NULL;
 	if (renderer->gpu != NULL) return sdlgpu_create_texture_from_surface(renderer->gpu, surface);
 
-	plat_texture_t t = malloc(sizeof(struct plat_texture));
+	/* calloc: `gpu` must be NULL, otherwise the destroy/update paths take the
+	 * SDL_GPU branch on an uninitialised pointer. */
+	plat_texture_t t = calloc(1, sizeof(struct plat_texture));
 	if (!t) return NULL;
 	t->texture = SDL_CreateTextureFromSurface(renderer->renderer, surface->surface);
 	if (!t->texture) {
@@ -597,7 +599,8 @@ static plat_texture_t sdl3_create_texture(plat_renderer_t renderer, plat_pixel_f
 	SDL_TextureAccess sdl_access = SDL_TEXTUREACCESS_STREAMING;
 	if (access == PLAT_TEXTUREACCESS_STREAMING) sdl_access = SDL_TEXTUREACCESS_STREAMING;
 
-	plat_texture_t t = malloc(sizeof(struct plat_texture));
+	/* calloc: `gpu` must be NULL for the SDL_Renderer path. */
+	plat_texture_t t = calloc(1, sizeof(struct plat_texture));
 	if (!t) return NULL;
 	t->texture = SDL_CreateTexture(renderer->renderer, sdl_fmt, sdl_access, width, height);
 	if (!t->texture) {

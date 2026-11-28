@@ -149,4 +149,6 @@ CI 会拒绝提交二进制文件（`.dll`, `.exe`, `.o`, `.a`, `.so`, `.epf`）
 - **Windows MSVC**：`/W4` 很严，写 `float` 的地方别塞 `int`，Uint64 要显式 cast 到 uint32_t
 - **给 XJ380 加 C 源文件** → 同时更新 `CMakeLists.txt` 里的 `XJ380_C_SOURCES` 列表，别忘了
 - **`bapi_engine_quit()` 的释放顺序**：视频 → 音频 → 纹理 → 文字 → TTF → renderer → window → 平台。不能改顺序，test `lifecycle_test.c` 会验证
+- **平台句柄一律 `calloc`**：`struct plat_texture` / `plat_renderer` 这类结构里有后端专属指针
+  （`gpu`、`renderer`）；用 `malloc` 会让后端分支读到垃圾指针，表现为随机闪烁和崩溃
 - **libc 函数在 XJ380 上不可用**：sinf/cosf/sqrtf 在 CMakeLists 里被映射到 baremetal 版本，别在 XJ380 路径里用标准 C 的 `<math.h>`
