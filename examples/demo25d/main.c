@@ -340,41 +340,41 @@ static void update_hud(demo_t *demo)
 {
 	if (!g_show_hud) return;
 
+	/* Regenerate the strings a few times per second: drawing them every frame is
+	 * cheap because the text cache reuses the textures, but rebuilding them at
+	 * 60 Hz churns the cache for no visible benefit. */
+	static char	 lines[6][128];
 	static float next_refresh = 0.0f;
-	if (demo->elapsed < next_refresh) return;
-	next_refresh = demo->elapsed + HUD_REFRESH_INTERVAL;
+	static int	 initialised  = 0;
 
-	bapi_render25d_stats_t stats;
-	bapi_render25d_get_stats(&stats);
+	if (!initialised || demo->elapsed >= next_refresh) {
+		initialised	 = 1;
+		next_refresh = demo->elapsed + HUD_REFRESH_INTERVAL;
 
-	char line[128];
-	snprintf(line, sizeof(line), "2.5D DEMO   FPS %.0f", bapi_get_fps());
-	bapi_draw_text(line, 20.0f, 16.0f, 20.0f, bapi_color(255, 255, 255, 255));
+		bapi_render25d_stats_t stats;
+		bapi_render25d_get_stats(&stats);
 
-	snprintf(line, sizeof(line), "quads %d/%d  draw calls %d  switches %d", stats.emitted,
-			 stats.submitted, stats.draw_calls, stats.texture_switches);
-	bapi_draw_text(line, 20.0f, 44.0f, 14.0f, bapi_color(150, 200, 255, 255));
+		snprintf(lines[0], sizeof(lines[0]), "2.5D DEMO   FPS %.0f", bapi_get_fps());
+		snprintf(lines[1], sizeof(lines[1]), "quads %d/%d  draw calls %d  switches %d",
+				 stats.emitted, stats.submitted, stats.draw_calls, stats.texture_switches);
+		snprintf(lines[2], sizeof(lines[2]), "hero (%.0f, %.0f, %.0f)  gems %d/%d", demo->player_x,
+				 demo->player_y, demo->player_z, demo->collected, GEM_COUNT);
+		snprintf(lines[3], sizeof(lines[3]), "yaw %.2f  pitch %.2f  zoom %.2f", demo->yaw,
+				 demo->pitch, demo->zoom);
+		snprintf(lines[4], sizeof(lines[4]), "atmosphere %s  renderer %s (%s)  vsync %d",
+				 demo->atmosphere == 0	 ? "day"
+				 : demo->atmosphere == 1 ? "dusk"
+										 : "night",
+				 bapi_engine_get_renderer_backend() == BAPI_RENDERER_VULKAN ? "vulkan" : "sdl",
+				 bapi_engine_get_renderer_name(), bapi_get_vsync());
+		lines[5][0] = '\0';
+	}
 
-	snprintf(line, sizeof(line), "hero (%.0f, %.0f, %.0f)  gems %d/%d", demo->player_x,
-			 demo->player_y, demo->player_z, demo->collected, GEM_COUNT);
-	bapi_draw_text(line, 20.0f, 64.0f, 14.0f, bapi_color(180, 255, 190, 255));
-
-	snprintf(line, sizeof(line), "yaw %.2f  pitch %.2f  zoom %.2f", demo->yaw, demo->pitch,
-			 demo->zoom);
-	bapi_draw_text(line, 20.0f, 84.0f, 14.0f, bapi_color(255, 220, 140, 255));
-
-	const char *atmosphere = demo->atmosphere == 0	 ? "day"
-							 : demo->atmosphere == 1 ? "dusk"
-													 : "night";
-	snprintf(line, sizeof(line), "atmosphere %s", atmosphere);
-	bapi_draw_text(line, 20.0f, 104.0f, 14.0f, bapi_color(200, 200, 200, 255));
-
-	int renderer_backend = bapi_engine_get_renderer_backend();
-	snprintf(line, sizeof(line), "renderer %s (%s)  vsync %d",
-			 renderer_backend == BAPI_RENDERER_VULKAN ? "vulkan" : "sdl",
-			 bapi_engine_get_renderer_name(), bapi_get_vsync());
-	bapi_draw_text(line, 20.0f, 124.0f, 14.0f, bapi_color(140, 220, 255, 255));
-
+	bapi_draw_text(lines[0], 20.0f, 16.0f, 20.0f, bapi_color(255, 255, 255, 255));
+	bapi_draw_text(lines[1], 20.0f, 44.0f, 14.0f, bapi_color(150, 200, 255, 255));
+	bapi_draw_text(lines[2], 20.0f, 64.0f, 14.0f, bapi_color(180, 255, 190, 255));
+	bapi_draw_text(lines[3], 20.0f, 84.0f, 14.0f, bapi_color(255, 220, 140, 255));
+	bapi_draw_text(lines[4], 20.0f, 104.0f, 14.0f, bapi_color(200, 200, 200, 255));
 	bapi_draw_text("WASD move   SPACE jump   Q/E yaw   Z/X pitch   R/F zoom   1/2/3 light", 20.0f,
 				   (float)WINDOW_HEIGHT - 32.0f, 14.0f, bapi_color(170, 176, 190, 255));
 }
