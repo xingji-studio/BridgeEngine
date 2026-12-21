@@ -624,8 +624,8 @@ int main(int argc, char **argv)
 	bapi_input_action_clear();
 	bapi_input_action_bind("left", 'a');
 	bapi_input_action_bind("right", 'd');
-	bapi_input_action_bind("up", 'w');
-	bapi_input_action_bind("down", 's');
+	bapi_input_action_bind("up", g_render25d ? 's' : 'w');
+	bapi_input_action_bind("down", g_render25d ? 'w' : 's');
 	bapi_input_action_bind("restart", 'r');
 
 	game_t game;

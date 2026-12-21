@@ -222,8 +222,8 @@ static void update_player(demo_t *demo, float dt)
 	float dy = 0.0f;
 	if (bapi_is_key_down('a')) dx -= 1.0f;
 	if (bapi_is_key_down('d')) dx += 1.0f;
-	if (bapi_is_key_down('w')) dy -= 1.0f;
-	if (bapi_is_key_down('s')) dy += 1.0f;
+	if (bapi_is_key_down('w')) dy += 1.0f;
+	if (bapi_is_key_down('s')) dy -= 1.0f;
 
 	float length = sqrtf(dx * dx + dy * dy);
 	if (length > 0.0f) {
