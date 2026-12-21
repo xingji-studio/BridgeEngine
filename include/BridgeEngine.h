@@ -268,6 +268,12 @@ int		bapi_event_get_window_height(const bapi_event_t *event);
 
 void bapi_render_clear(void);
 void bapi_render_present(void);
+/* Optional full-frame transaction. Begin selects a black offscreen buffer.
+ * Commit seals the image for one render_present or frame_end. Both return
+ * 0 on success, -1 on failure. Abort drops a recording or unpresented image. */
+int  bapi_render_transaction_begin(void);
+int  bapi_render_transaction_commit(void);
+void bapi_render_transaction_abort(void);
 void bapi_set_render_color(bapi_color_t color);
 void bapi_delay(uint32_t ms);
 void bapi_draw_pixel(float x, float y, bapi_color_t color);

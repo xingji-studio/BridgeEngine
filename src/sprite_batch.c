@@ -1,5 +1,6 @@
 #include "BridgeEngine.h"
 #include "internal/bapi_internal.h"
+#include "internal/engine/render_transaction.h"
 #include "internal/engine/texture_internal.h"
 #include "internal/engine/transform.h"
 #include "internal/platform/platform.h"
@@ -22,6 +23,14 @@ typedef struct {
 } bapi_sprite_batch_t;
 
 static bapi_sprite_batch_t g_batch;
+
+static void batch_discard(void)
+{
+	g_batch.active		 = 0;
+	g_batch.vertex_count = 0;
+	g_batch.index_count	 = 0;
+	g_batch.texture		 = NULL;
+}
 
 static void batch_flush(void)
 {
@@ -46,6 +55,7 @@ static void batch_flush(void)
 void bapi_sprite_batch_begin(void)
 {
 	if (g_batch.active) batch_flush();
+	bapi_render_track_batch(batch_discard);
 
 	const plat_interface_t *plat = plat_get();
 	g_batch.active				 = 1;
@@ -148,4 +158,5 @@ void bapi_sprite_batch_end(void)
 	if (!g_batch.active) return;
 	batch_flush();
 	g_batch.active = 0;
+	bapi_render_close_batch(batch_discard);
 }

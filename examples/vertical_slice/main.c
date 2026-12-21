@@ -422,14 +422,14 @@ static int g_render25d = 0;
 
 static void render_game(game_t *game)
 {
-	bapi_set_render_color(bapi_color(10, 12, 18, 255));
-	bapi_render_clear();
-
 	if (g_render25d) {
+		if (bapi_render_transaction_begin() != 0) return;
 		render_game25d(game);
+		bapi_render_transaction_commit();
 		return;
 	}
 
+	bapi_render_clear();
 	bapi_camera_t camera;
 	bapi_camera_controller_get_camera(game->camera_controller, &camera);
 	bapi_world_set_camera(game->world, camera);

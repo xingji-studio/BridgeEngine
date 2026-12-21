@@ -45,7 +45,8 @@ def main():
                                       encoding="utf-8")
                 executable = work / (version + "-" + module)
                 if module == "text":
-                    harness = ["tests/text_cache_test.c", "src/core/render_context.c", "src/platform/platform.c"]
+                    harness = ["tests/text_cache_test.c", "src/core/render_context.c", "src/platform/platform.c",
+                               "src/render_transaction.c", "src/error.c"]
                     defines = ["-DBAPI_TEXT_CACHE_CAPACITY=8", "-DBAPI_TEXT_CACHE_BYTES=4096"]
                     invocation = [str(executable), "--benchmark"]
                 else:

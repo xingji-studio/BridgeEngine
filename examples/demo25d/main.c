@@ -381,8 +381,7 @@ static void update_hud(demo_t *demo)
 
 static void render_demo(demo_t *demo)
 {
-	bapi_set_render_color(bapi_color(9, 11, 18, 255));
-	bapi_render_clear();
+	if (bapi_render_transaction_begin() != 0) return;
 
 	bapi_camera3_t camera;
 	apply_look(demo, &camera);
@@ -402,14 +401,15 @@ static void render_demo(demo_t *demo)
 	bapi_render25d_end();
 
 	update_hud(demo);
+	/* frame_end presents only a complete world + HUD. */
+	bapi_render_transaction_commit();
 }
 
 /* --- loop ----------------------------------------------------------------- */
 
 int main(int argc, char **argv)
 {
-	/* The SDL_Renderer path is the stable default here; pass --vulkan to try the
-	 * SDL_GPU backend (it currently presents unstably on some drivers). */
+	/* Use --vulkan to exercise the SDL_GPU presentation path. */
 	bapi_renderer_backend_t backend	 = BAPI_RENDERER_SDL;
 	int						vsync	 = 1;
 	int						show_hud = 1;
@@ -468,7 +468,6 @@ int main(int argc, char **argv)
 		}
 		update_camera(&demo, dt);
 		render_demo(&demo);
-		bapi_frame_end();
 		bapi_frame_end();
 	}
 

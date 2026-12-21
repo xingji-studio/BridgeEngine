@@ -1087,6 +1087,9 @@ static const plat_interface_t xj380_interface = {
 			.render_fill_rect			= xj380_render_fill_rect,
 			.render_texture				= xj380_render_texture,
 			.get_native_renderer		= xj380_get_native_renderer,
+			.transaction_begin          = NULL,
+			.transaction_commit         = NULL,
+			.transaction_abort          = NULL,
 		},
 	.texture =
 		{

@@ -19,6 +19,7 @@ static struct plat_renderer	  fake_renderer;
 static uint64_t				  g_now_ns;
 static int					  delay_count;
 static int					  present_count;
+static int					  abort_count;
 static int					  requested_backend = -1;
 static int					  actual_backend	 = 1;
 static const plat_interface_t test_platform;
@@ -118,6 +119,17 @@ static void render_present(plat_renderer_t renderer)
 {
 	(void)renderer;
 	present_count++;
+}
+
+static int transaction_ok(plat_renderer_t renderer)
+{
+	return renderer == &fake_renderer ? 0 : -1;
+}
+
+static void transaction_abort(plat_renderer_t renderer)
+{
+	(void)renderer;
+	abort_count++;
 }
 
 static int set_renderer_backend(int backend)
@@ -227,6 +239,49 @@ int main(void)
 	bapi_frame_end();
 	result &= expect(present_count == 1, "frame_end presents once");
 	result &= expect(delay_count > 0, "frame_end applies the target-fps cap");
+	int delays = delay_count;
+	bapi_frame_end();
+	bapi_render_present();
+	result &= expect(present_count == 1 && delay_count == delays, "duplicate end is inert");
+	bapi_frame_begin();
+	bapi_render_clear();
+	bapi_render_present();
+	bapi_frame_end();
+	result &= expect(present_count == 2 && delay_count == delays, "manual present consumes frame");
+	bapi_render_clear();
+	bapi_render_present();
+	result &= expect(present_count == 3, "manual clear starts a new frame");
+	bapi_frame_begin();
+	result &= expect(bapi_render_transaction_begin() != 0, "unsupported transaction fails");
+	bapi_frame_end();
+	result &= expect(present_count == 3, "failed transaction does not present");
+	result &= expect(delay_count == delays + 1, "skipped frame still observes the fps cap");
+	bapi_frame_end();
+	result &= expect(delay_count == delays + 1, "skipped frame is paced once");
+
+	plat_interface_t buffered			 = test_platform;
+	buffered.renderer.transaction_begin	 = transaction_ok;
+	buffered.renderer.transaction_commit = transaction_ok;
+	buffered.renderer.transaction_abort	 = transaction_abort;
+	result &= expect(plat_init(&buffered) == 0, "install buffered test renderer");
+	present_count = 0;
+	bapi_frame_begin();
+	result &= expect(bapi_render_transaction_begin() == 0, "start buffered frame");
+	bapi_render_present();
+	result &= expect(bapi_render_transaction_commit() == 0, "seal buffered frame");
+	result &= expect(present_count == 0, "neither intermediate present nor commit reaches window");
+	bapi_frame_end();
+	bapi_frame_end();
+	result &= expect(present_count == 1, "sealed frame reaches window exactly once");
+	bapi_frame_begin();
+	result &= expect(bapi_render_transaction_begin() == 0, "begin abandoned frame");
+	bapi_frame_end();
+	result &= expect(abort_count == 1 && present_count == 1, "unfinished frame is discarded");
+	bapi_frame_begin();
+	result &= expect(bapi_render_transaction_begin() == 0, "begin unpresented frame");
+	result &= expect(bapi_render_transaction_commit() == 0, "seal unpresented frame");
+	bapi_frame_begin();
+	result &= expect(abort_count == 2 && present_count == 1, "new frame discards stale image");
 
 	bapi_engine_quit();
 	result &= expect(bapi_frame_begin() == 0.0f, "frame_begin is inert after quit");

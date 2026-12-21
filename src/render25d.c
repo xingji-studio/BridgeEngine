@@ -1,6 +1,7 @@
 #include "BridgeEngine.h"
 #include "internal/bapi_internal.h"
 #include "internal/engine/render25d_internal.h"
+#include "internal/engine/render_transaction.h"
 #include "internal/engine/texture_internal.h"
 #include "internal/platform/platform.h"
 
@@ -36,8 +37,6 @@ static struct {
 	int					  *indices;
 	int					   vertex_capacity;
 	plat_texture_t		   white;
-	const r25d_entry_t	 **batch;
-	int					   batch_capacity;
 	bapi_color_t		   ambient;
 	int					   fog_enabled;
 	bapi_color_t		   fog_color;
@@ -170,6 +169,17 @@ static int r25d_reserve_emit(int quads)
 	return 0;
 }
 
+static void r25d_shutdown(void)
+{
+	const plat_interface_t *plat = plat_get();
+	if (g_r25d.white && plat && plat->texture.destroy_texture)
+		plat->texture.destroy_texture(g_r25d.white);
+	free(g_r25d.entries);
+	free(g_r25d.vertices);
+	free(g_r25d.indices);
+	memset(&g_r25d, 0, sizeof(g_r25d));
+}
+
 void bapi_render25d_begin(const bapi_camera3_t *camera)
 {
 	r25d_clear_frame();
@@ -178,9 +188,12 @@ void bapi_render25d_begin(const bapi_camera3_t *camera)
 	r25d_reset_atmosphere();
 
 	if (!camera) {
+		bapi_render_fail();
 		g_r25d.frame_open = 0;
 		return;
 	}
+	bapi_render_register_25d_cleanup(r25d_shutdown);
+	bapi_render_track_batch(bapi_render25d_reset);
 	g_r25d.camera	  = *camera;
 	g_r25d.frame_open = 1;
 }
@@ -188,7 +201,10 @@ void bapi_render25d_begin(const bapi_camera3_t *camera)
 int bapi_r25d_push_quad(const bapi_r25d_item_t *item)
 {
 	if (!item || !g_r25d.frame_open) return -1;
-	if (r25d_reserve(g_r25d.count + 1) != 0) return -1;
+	if (r25d_reserve(g_r25d.count + 1) != 0) {
+		bapi_render_fail();
+		return -1;
+	}
 
 	r25d_entry_t *entry = &g_r25d.entries[g_r25d.count++];
 	entry->item			= *item;
@@ -328,13 +344,16 @@ static void r25d_project(int index)
 		!(max_x < 0.0f || min_x > viewport_width || max_y < 0.0f || min_y > viewport_height);
 }
 
-static void r25d_emit_run(const r25d_entry_t **run, int run_count)
+static void r25d_emit_run(const r25d_entry_t *run, int run_count)
 {
 	if (run_count <= 0) return;
 	const plat_interface_t *plat = plat_get();
-	if (!plat || !plat->renderer.render_geometry_textured) return;
+	if (!plat || !plat->renderer.render_geometry_textured) {
+		bapi_render_fail();
+		return;
+	}
 
-	bapi_texture_t texture			= run[0]->item.texture;
+	bapi_texture_t texture			= run[0].item.texture;
 	int			   tex_w			= 1;
 	int			   tex_h			= 1;
 	plat_texture_t platform_texture = NULL;
@@ -345,12 +364,15 @@ static void r25d_emit_run(const r25d_entry_t **run, int run_count)
 		/* Untextured quad: sample a 1x1 white texel so tint drives the colour. */
 		platform_texture = r25d_white_texture();
 	}
-	if (platform_texture == NULL) return;
+	if (platform_texture == NULL) {
+		bapi_render_fail();
+		return;
+	}
 	if (tex_w <= 0) tex_w = 1;
 	if (tex_h <= 0) tex_h = 1;
 
 	for (int i = 0; i < run_count; i++) {
-		const r25d_entry_t *entry = run[i];
+		const r25d_entry_t *entry = &run[i];
 		const float			u0	  = entry->item.source.x / (float)tex_w;
 		const float			v0	  = entry->item.source.y / (float)tex_h;
 		const float			u1	  = (entry->item.source.x + entry->item.source.w) / (float)tex_w;
@@ -387,52 +409,32 @@ void bapi_render25d_end(void)
 {
 	if (!g_r25d.frame_open) return;
 
-	for (int i = 0; i < g_r25d.count; i++) r25d_project(i);
-
-	if (g_r25d.count > 1) {
-		qsort(g_r25d.entries, (size_t)g_r25d.count, sizeof(r25d_entry_t), r25d_compare);
-	}
-
+	/* Compact in place before sorting. No per-frame array of pointers is needed. */
 	int emitted = 0;
 	for (int i = 0; i < g_r25d.count; i++) {
-		if (g_r25d.entries[i].visible) emitted++;
+		r25d_project(i);
+		if (!g_r25d.entries[i].visible) continue;
+		if (emitted != i) g_r25d.entries[emitted] = g_r25d.entries[i];
+		emitted++;
 	}
 	g_r25d.stats.emitted = emitted;
+	if (emitted > 1) qsort(g_r25d.entries, (size_t)emitted, sizeof(r25d_entry_t), r25d_compare);
 
-	if (emitted > 0 && r25d_reserve_emit(emitted) == 0) {
-		int					 run_start	 = -1;
-		int					 run_count	 = 0;
-		bapi_texture_t		 run_texture = NULL;
-		const r25d_entry_t **batch		 = NULL;
-		batch = (const r25d_entry_t **)malloc((size_t)emitted * sizeof(*batch));
-		if (batch) {
-			int index = 0;
-			for (int i = 0; i < g_r25d.count; i++) {
-				if (g_r25d.entries[i].visible) batch[index++] = &g_r25d.entries[i];
-			}
-
-			run_start	= 0;
-			run_count	= 1;
-			run_texture = batch[0]->item.texture;
-			for (int i = 1; i < emitted; i++) {
-				if (batch[i]->item.texture == run_texture) {
-					run_count++;
-					continue;
-				}
-				r25d_emit_run(&batch[run_start], run_count);
-				g_r25d.stats.draw_calls++;
-				g_r25d.stats.texture_switches++;
-				run_start	= i;
-				run_count	= 1;
-				run_texture = batch[i]->item.texture;
-			}
-			r25d_emit_run(&batch[run_start], run_count);
+	if (r25d_reserve_emit(emitted) != 0) {
+		bapi_render_fail();
+	} else {
+		for (int first = 0; first < emitted;) {
+			int end = first + 1;
+			while (end < emitted &&
+				   g_r25d.entries[end].item.texture == g_r25d.entries[first].item.texture)
+				end++;
+			r25d_emit_run(&g_r25d.entries[first], end - first);
 			g_r25d.stats.draw_calls++;
+			if (first > 0) g_r25d.stats.texture_switches++;
+			first = end;
 		}
 	}
-
-	r25d_clear_frame();
-	g_r25d.frame_open = 0;
+	bapi_render25d_reset();
 }
 
 void bapi_render25d_get_stats(bapi_render25d_stats_t *out_stats)
@@ -442,6 +444,7 @@ void bapi_render25d_get_stats(bapi_render25d_stats_t *out_stats)
 
 void bapi_render25d_reset(void)
 {
+	bapi_render_close_batch(bapi_render25d_reset);
 	r25d_clear_frame();
 	g_r25d.frame_open = 0;
 }

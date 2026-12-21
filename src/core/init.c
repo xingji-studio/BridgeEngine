@@ -3,6 +3,7 @@
 #include "internal/engine/frame.h"
 #include "internal/engine/math.h"
 #include "internal/engine/render_context.h"
+#include "internal/engine/render_transaction.h"
 #include "internal/engine/texture_internal.h"
 #include "internal/engine/transform.h"
 #include "internal/platform/platform.h"
@@ -204,6 +205,7 @@ int bapi_engine_init_ex(const char *title, int width, int height, bapi_renderer_
 
 void bapi_engine_quit(void)
 {
+	bapi_render_shutdown();
 	bapi_runtime_stop();
 	bapi_reset_transform();
 	bapi_frame_reset();
@@ -316,23 +318,6 @@ int bapi_event_get_window_width(const bapi_event_t *event)
 int bapi_event_get_window_height(const bapi_event_t *event)
 {
 	return event != NULL ? event->data.window.height : 0;
-}
-
-void bapi_render_clear(void)
-{
-	const plat_interface_t *plat	 = plat_get();
-	plat_renderer_t			renderer = bapi_internal_get_renderer();
-	if (!bapi_runtime_is_initialized() || plat == NULL || renderer == NULL) return;
-	plat->renderer.set_render_draw_color(renderer, 0, 0, 0, 255);
-	plat->renderer.render_clear(renderer);
-}
-
-void bapi_render_present(void)
-{
-	const plat_interface_t *plat	 = plat_get();
-	plat_renderer_t			renderer = bapi_internal_get_renderer();
-	if (!bapi_runtime_is_initialized() || plat == NULL || renderer == NULL) return;
-	plat->renderer.render_present(renderer);
 }
 
 void bapi_set_render_color(bapi_color_t color)

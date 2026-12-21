@@ -11,6 +11,7 @@ for f in \
     src/platform/platform.c \
     src/platform/minios/platform_minios.c \
     src/core/render_context.c src/core/init.c src/core/version.c \
+    src/frame.c src/render_transaction.c src/error.c \
     src/io.c src/log.c src/draw.c src/math.c src/text.c src/texture.c \
     src/input/mouse_drawing.c src/input/input.c src/camera.c \
     src/video/video_stub.c \

@@ -1,6 +1,7 @@
 #include "BridgeEngine.h"
 #include "internal/bapi_internal.h"
 #include "internal/engine/render_context.h"
+#include "internal/engine/render_transaction.h"
 #include "internal/engine/transform.h"
 #include "internal/platform/platform.h"
 #include <limits.h>
@@ -54,56 +55,13 @@ static cached_text_t g_text_cache[BAPI_TEXT_CACHE_CAPACITY];
 static size_t		 g_text_cache_bytes;
 static uint64_t		 g_text_clock;
 
-/* Evicted textures are parked here and released a little later: the renderer may
- * still hold batched draw commands that reference them, and destroying a texture
- * out from under a pending batch can invalidate the whole frame. */
-#define TEXT_PENDING_FREE	  64
-#define TEXT_PENDING_GRACE_MS 120
-
-typedef struct {
-	plat_texture_t texture;
-	uint32_t	   queued_ms;
-} text_pending_t;
-
-static text_pending_t g_text_pending[TEXT_PENDING_FREE];
-static int			  g_text_pending_count;
-
-static void text_pending_flush(const plat_interface_t *plat, int force)
-{
-	if (plat == NULL || g_text_pending_count == 0) return;
-	uint32_t now   = (plat->core.get_ticks != NULL) ? plat->core.get_ticks() : 0;
-	int		 write = 0;
-	for (int read = 0; read < g_text_pending_count; read++) {
-		text_pending_t *entry = &g_text_pending[read];
-		if (force || (uint32_t)(now - entry->queued_ms) >= TEXT_PENDING_GRACE_MS) {
-			if (plat->texture.destroy_texture != NULL) {
-				plat->texture.destroy_texture(entry->texture);
-			}
-			continue;
-		}
-		g_text_pending[write++] = *entry;
-	}
-	g_text_pending_count = write;
-}
-
-static void text_pending_push(const plat_interface_t *plat, plat_texture_t texture)
-{
-	if (texture == NULL || plat == NULL) return;
-	text_pending_flush(plat, 0);
-	if (g_text_pending_count >= TEXT_PENDING_FREE) {
-		if (plat->texture.destroy_texture != NULL) plat->texture.destroy_texture(texture);
-		return;
-	}
-	g_text_pending[g_text_pending_count].texture = texture;
-	g_text_pending[g_text_pending_count].queued_ms =
-		(plat->core.get_ticks != NULL) ? plat->core.get_ticks() : 0;
-	g_text_pending_count++;
-}
-
+/* The renderer owns references held by outstanding draw commands.
+ * SDL_GPU retains them through submission or abort. */
 static void text_cache_release(cached_text_t *entry)
 {
 	const plat_interface_t *plat = plat_get();
-	if (entry->texture && plat) text_pending_push(plat, entry->texture);
+	if (entry->texture && plat && plat->texture.destroy_texture)
+		plat->texture.destroy_texture(entry->texture);
 	free(entry->text);
 	g_text_cache_bytes -= entry->bytes;
 	memset(entry, 0, sizeof(*entry));
@@ -114,9 +72,6 @@ static void text_cache_remove_font(plat_font_t font)
 	for (int i = 0; i < BAPI_TEXT_CACHE_CAPACITY; i++) {
 		if (g_text_cache[i].font == font) text_cache_release(&g_text_cache[i]);
 	}
-	/* The font is about to be closed, so its textures must go now rather than
-	 * waiting for the next present. */
-	text_pending_flush(plat_get(), 1);
 }
 
 /* A NULL color requests cached metrics regardless of the rasterized color. */
@@ -251,17 +206,11 @@ void bapi_text_init(void)
 	bapi_runtime_set_text_initialized(true);
 }
 
-void bapi_text_flush_pending(void)
-{
-	text_pending_flush(plat_get(), 1);
-}
-
 void bapi_text_cleanup(void)
 {
 	const plat_interface_t *plat = plat_get();
 	if (!bapi_runtime_is_text_initialized()) return;
 	for (int i = 0; i < BAPI_TEXT_CACHE_CAPACITY; i++) text_cache_release(&g_text_cache[i]);
-	text_pending_flush(plat_get(), 1);
 	for (int i = 0; i < MAX_FONTS; i++) {
 		if (plat && g_font_cache[i].in_use && g_font_cache[i].font) {
 			plat->text.close_font(g_font_cache[i].font);
@@ -288,6 +237,7 @@ void bapi_draw_text(const char *text, float x, float y, float size, bapi_color_t
 
 	plat_font_t font = get_or_load_font(size);
 	if (!font) {
+		bapi_render_fail();
 		return;
 	}
 	cached_text_t *cached = text_cache_find(font, text, length, &color);
@@ -300,12 +250,14 @@ void bapi_draw_text(const char *text, float x, float y, float size, bapi_color_t
 	plat_surface_t *surface =
 		plat->text.render_text_blended(font, text, (int)length, color.r, color.g, color.b, color.a);
 	if (!surface) {
+		bapi_render_fail();
 		return;
 	}
 
 	plat_texture_t texture = plat->texture.create_texture_from_surface(renderer, surface);
 	if (!texture) {
 		plat->texture.destroy_surface(surface);
+		bapi_render_fail();
 		return;
 	}
 
@@ -317,6 +269,7 @@ void bapi_draw_text(const char *text, float x, float y, float size, bapi_color_t
 	} else if (plat->text.get_string_size(font, text, (int)length, &surf_w, &surf_h) != 0) {
 		plat->texture.destroy_texture(texture);
 		plat->texture.destroy_surface(surface);
+		bapi_render_fail();
 		return;
 	}
 

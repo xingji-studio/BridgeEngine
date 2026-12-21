@@ -139,13 +139,50 @@ SDL 平台的按键/鼠标映射，由 UI 系统直接消费，桌面端由 UI K
 ```c
 void bapi_render_clear(void);
 ```
-将 renderer 清为黑色（0,0,0,255）。
+普通绘制时将渲染目标清为黑色（0,0,0,255），并开始一张可手动提交的新画面。
+事务开始时已经清屏，从开始到上屏前重复调用此函数不会擦掉已有图层。
 
 ```c
 void bapi_render_present(void);
 ```
-把当前帧提交到屏幕。绘制调用必须介于一次 `bapi_render_clear()` 和一次 `bapi_render_present()`
-之间。
+普通循环按 `bapi_render_clear()`、绘制、`bapi_render_present()` 的顺序调用。
+事务模式下，它只显示已提交的完整画面。正在绘制、已取消或已显示的帧不会再次上屏。
+
+### 绘制事务与双缓冲
+
+```c
+int  bapi_render_transaction_begin(void);
+int  bapi_render_transaction_commit(void);
+void bapi_render_transaction_abort(void);
+```
+
+桌面 SDL_Renderer 和 Vulkan 都支持整帧事务。三个函数在渲染线程调用。
+`begin` 成功后，后缓冲已清为黑色，前缓冲保留上一张完整画面。
+2.5D 世界、精灵批次和 2D 界面可以分段绘制。每个批次要在下一个批次开始前结束。
+
+```c
+bapi_frame_begin();
+if (bapi_render_transaction_begin() == 0) {
+    bapi_render25d_begin(&camera);
+    bapi_tilemap_draw25d(map);
+    bapi_render25d_end();
+    bapi_ui_render(hud);
+    if (bapi_render_transaction_commit() != 0) {
+        fprintf(stderr, "%s\n", bapi_get_last_error());
+    }
+}
+bapi_frame_end();
+```
+
+- `begin` 和 `commit` 成功返回 0，失败返回 -1。重复开始或提交会报错，并保留原事务。
+  XJ380 和 MiniOS 不提供离屏事务，`begin` 返回 -1，普通绘制循环仍可使用。
+- `commit` 封存画面，随后用 `bapi_frame_end()` 或 `bapi_render_present()` 上屏一次。
+  已封存时请先上屏或取消，再开始下一次绘制。
+- `abort` 丢弃正在绘制或尚未上屏的画面。没有事务时调用无副作用。
+  若业务层加载资源失败，调用方应主动取消。事务只控制画面，游戏逻辑和资源加载不会回滚。
+- 批次未结束或检测到绘制失败时，`commit` 自动取消并返回 -1。
+  未提交就调用 `bapi_frame_end()`，或未上屏就开始下一帧，也会丢弃未完成的画面。
+  `bapi_render25d_reset()` 只丢弃当前 2.5D 列表。
 
 ```c
 void bapi_set_render_color(bapi_color_t color);
@@ -165,7 +202,8 @@ void  bapi_frame_end(void);
 ```
 可选的游戏主循环辅助。`bapi_frame_begin()` 在每帧开头调用，更新 delta 与累计时间并返回本帧
 秒数（首帧返回 0，未初始化时返回 0）。`bapi_frame_end()` 提交当前帧，并按 `bapi_set_target_fps()`
-的帧率上限补足睡眠。仍可继续手工调用 `bapi_render_present()`；不要在同帧混用两者。
+的帧率上限补足睡眠。同一帧重复结束不会再次上屏或限帧。手工调用 `bapi_render_present()`
+后再调用 `bapi_frame_end()` 也不会重复提交。每帧选择一个上屏入口即可。
 
 ```c
 float    bapi_get_delta_time(void);

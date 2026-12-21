@@ -55,6 +55,11 @@ typedef struct {
 	void (*render_geometry_textured)(plat_renderer_t renderer, plat_texture_t texture,
 									 const plat_vertex_t *vertices, int vertex_count,
 									 const int *indices, int index_count);
+	/* Optional as a group. Commit seals the offscreen image for render_present.
+	 * Abort must discard either a recording or a sealed image. */
+	int (*transaction_begin)(plat_renderer_t renderer);
+	int (*transaction_commit)(plat_renderer_t renderer);
+	void (*transaction_abort)(plat_renderer_t renderer);
 } plat_renderer_api_t;
 
 typedef struct {

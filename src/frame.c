@@ -2,6 +2,7 @@
 #include "BridgeEngine.h"
 #include "internal/bapi_internal.h"
 #include "internal/engine/render_context.h"
+#include "internal/engine/render_transaction.h"
 #include "internal/platform/platform.h"
 
 #include <stdint.h>
@@ -47,6 +48,7 @@ void bapi_frame_reset(void)
 float bapi_frame_begin(void)
 {
 	if (!bapi_runtime_is_initialized()) return 0.0f;
+	bapi_render_new_frame();
 
 	uint64_t now = frame_now_ns();
 	if (!g_frame.have_last) {
@@ -91,11 +93,11 @@ void bapi_frame_end(void)
 {
 	if (!bapi_runtime_is_initialized()) return;
 
-	bapi_render_present();
+	int presented = bapi_render_finish_frame();
+	if (!presented) return;
 
-	/* With vsync the present call already paces the loop; sleeping again would
-	 * halve the frame rate. */
-	if (g_frame.target_fps > 0 && !bapi_get_vsync()) {
+	/* Vsync only paces frames that actually reach the presentation step. */
+	if (g_frame.target_fps > 0 && (presented < 0 || !bapi_get_vsync())) {
 		uint64_t budget_ns = 1000000000ull / (uint64_t)g_frame.target_fps;
 		uint64_t now	   = frame_now_ns();
 		uint64_t spent	   = now - g_frame.frame_start_ns;

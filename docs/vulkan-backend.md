@@ -38,7 +38,20 @@
   事件、音频、TTF、IO 保持原有实现。
 - `src/internal/platform/sdl3_internal.h`：共享 window/renderer/texture 结构与 GPU 接口。
 
+## 绘制事务
+
+事务后缓冲使用交换链颜色格式，支持颜色附件和采样。提交事务时录制到离屏目标，
+直到上屏才获取交换链纹理并用 `SDL_BlitGPUTexture` 复制完整画面。取消时不会获取交换链纹理，
+仍会提交本帧已录制的资源上传，以便下一帧使用缓存中的纹理。无命令时重复上屏直接返回。
+
+顶点缓冲上传启用 SDL 的缓冲轮换。已录制的传输资源由 SDL 延迟回收，CPU 批次引用的
+纹理在命令提交后才释放。渲染循环无需每帧等待整个 GPU 空闲。
+
 ## 验证
+
+需要带 Vulkan 驱动的 SDL3。在 Windows 上使用 vcpkg 时应启用 `sdl3[vulkan]`。
+在源码根目录运行 `bridgeengine_render_transaction_test --vulkan` 可回读 GPU 前缓冲像素，
+检查分层绘制、纹理淘汰、事务取消和重新初始化。常规 CTest 使用 SDL 软件渲染器。
 
 已用 Mesa lavapipe（软件 Vulkan）在 headless/SDL offscreen 环境验证：
 
@@ -53,8 +66,7 @@
 
 ## 当前限制
 
-- 每帧 `SDL_WaitForGPUIdle`，优先正确性；后续改为帧环 + fence。
-- 纹理上传在加载时同步等待；帧内创建的文本纹理通过当前 command buffer 的 copy pass 上传。
+- 帧内创建的文本纹理通过当前命令缓冲的复制阶段上传。
 - 压缩纹理格式平台层已支持创建/上传；`.bctex` 装载器与 `bridgeengine_bctex_pack`
   （BC1/BC3）已接入，Vulkan 路径直接上传压缩数据，SDL_Renderer 路径 CPU 解码为 RGBA。
 - minios/XJ380 不使用此路径。

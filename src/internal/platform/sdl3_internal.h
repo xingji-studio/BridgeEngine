@@ -26,6 +26,10 @@ struct plat_renderer {
 	uint8_t				   b;
 	uint8_t				   a;
 	plat_blend_mode_t	   blend_mode;
+	SDL_Texture			  *front;
+	SDL_Texture			  *back;
+	bool				   ready;
+	bool				   draw_failed;
 };
 
 struct plat_texture {
@@ -55,6 +59,13 @@ void				   sdlgpu_set_color(struct sdlgpu_context *gpu, uint8_t r, uint8_t g, ui
 void sdlgpu_set_blend(struct sdlgpu_context *gpu, plat_blend_mode_t mode);
 void sdlgpu_render_clear(struct sdlgpu_context *gpu);
 void sdlgpu_render_present(struct sdlgpu_context *gpu);
+int					   sdlgpu_transaction_begin(struct sdlgpu_context *gpu);
+int					   sdlgpu_transaction_commit(struct sdlgpu_context *gpu);
+void				   sdlgpu_transaction_abort(struct sdlgpu_context *gpu);
+#ifdef BRIDGEENGINE_RENDER_TEST
+SDL_GPUTexture *sdlgpu_test_front(struct sdlgpu_context *gpu, SDL_GPUDevice **device,
+								  SDL_GPUTextureFormat *format);
+#endif
 void sdlgpu_render_point(struct sdlgpu_context *gpu, float x, float y);
 void sdlgpu_render_line(struct sdlgpu_context *gpu, float x1, float y1, float x2, float y2);
 void sdlgpu_render_rect(struct sdlgpu_context *gpu, float x, float y, float w, float h);

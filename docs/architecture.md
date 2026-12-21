@@ -50,7 +50,8 @@ BridgeEngine 保持公开 BAPI 稳定，并将平台相关实现隔离在 `src/i
 这些预算不含固定缓存元数据、字体、驱动额外开销或一次绘制的临时 surface/texture。
 超预算、无法查询纹理大小或键分配失败时仍直接绘制，只是不保留纹理。
 字体淘汰时释放依赖它的文字纹理；文字清理和引擎退出时先清理缓存，再关闭字体、TTF 与 renderer，
-重新初始化不会复用旧 renderer 的纹理。公开 BAPI 和平台 vtable 无需变更。
+重新初始化不会复用旧 renderer 的纹理。SDL_Renderer 负责处理使用旧纹理的排队命令。
+SDL_GPU 将已淘汰但仍可能被当前绘制批次引用的纹理保留至命令提交，再交给 SDL 回收。
 
 XJ380 后端使用 XAPI 内置文字绘制。当前 XJ380 头文件中的 `WSTR` 实际为 `char *`，因此 BAPI 将文字按字节串传给 XAPI，不做 UTF-16 或 `wchar_t` 转换。
 
@@ -220,6 +221,22 @@ i18n（M6）：`uikit/i18n.cpp` 是轻量多语言层，`L(key)` 以英文源串
 ImGui 来自 docking 分支源码。构建时优先使用 `BRIDGEENGINE_IMGUI_SOURCE_DIR` 指定的本地源码树（例如 vcpkg 的 buildtrees 拷贝）；否则通过 FetchContent 从 GitHub 拉取 `v1.92.8-docking`。imgui 自带的 CMakeLists 会 `find_package(SDL3 CONFIG REQUIRED)`，与 FetchContent 的 SDL3 冲突，因此只编译其核心源文件和 SDL3/SDL-renderer 后端，直接构建静态库。
 
 默认布局：UI Kit 内置一套默认 docking 布局（顶部 Documents 标签条，左侧 Hierarchy/Palette 上下排列，中央 Viewport，右侧 Properties/Preview 上下排列）。布局版本号以自定义 `[EditorLayout]` settings 段持久化在 `imgui.ini` 里：当保存的版本早于当前版本（首次启动或升级后）自动应用一次默认布局并把版本号升到当前值，之后尊重用户自排的布局、绝不复写。`View > Reset Layout` 随时可手动恢复默认布局。
+
+## 整帧绘制事务
+
+`src/render_transaction.c` 统一处理手动提交与帧循环。普通路径继续直接绘制到窗口后缓冲。
+事务路径按需创建两张离屏纹理，每次只写后缓冲，前缓冲保存最近成功上屏的完整图像。
+窗口大小变化时只重建待写入的纹理，另一张轮到写入时再调整。1280 × 720 下两张
+32 位纹理共约 7.03 MiB，另有一次整帧复制。
+
+1. `begin` 选择后缓冲并清屏，随后忽略图层内的清屏和上屏请求。
+2. `bapi_render25d_end()` 仅完成投影、裁剪、排序和批绘制。HUD 仍可继续绘制。
+3. `commit` 检查批次是否已结束，并让后端封存画面。失败或取消会放弃后缓冲。
+4. 帧末将封存的图像复制到窗口，成功提交后交换前后缓冲。重复结束同一帧无副作用。
+
+平台的 `transaction_begin`、`transaction_commit`、`transaction_abort` 三个槽位成组提供。
+SDL_Renderer 通过切换渲染目标封存画面，SDL_GPU 在获取交换链纹理前完成离屏渲染命令的录制。
+XJ380 和 MiniOS 保留原先的窗口绘制路径。事务不引入额外渲染线程。
 
 ## 2.5D
 

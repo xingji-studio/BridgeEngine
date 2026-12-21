@@ -877,6 +877,9 @@ static const plat_interface_t minios_interface = {
 			.render_rect				= minios_render_rect,
 			.render_fill_rect			= minios_render_fill_rect,
 			.render_texture				= minios_render_texture,
+			.transaction_begin          = NULL,
+			.transaction_commit         = NULL,
+			.transaction_abort          = NULL,
 		},
 	.texture =
 		{

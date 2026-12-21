@@ -102,6 +102,7 @@ set(BRIDGEENGINE_CORE_SOURCES
 	src/core/version.c
 	src/error.c
 	src/frame.c
+	src/render_transaction.c
 	src/io.c
 	src/pack.c
 	src/resource.c
@@ -371,6 +372,10 @@ endif()
 
 if(BRIDGEENGINE_BUILD_TESTS)
 	enable_testing()
+	# The MSVC runtime already includes the math functions used by the tests.
+	if(MSVC AND NOT TARGET m)
+		add_library(m INTERFACE IMPORTED)
+	endif()
 	add_executable(bridgeengine_public_header_c_test tests/public_header_c_test.c)
 	target_include_directories(bridgeengine_public_header_c_test PRIVATE
 		"${CMAKE_CURRENT_SOURCE_DIR}/include"
@@ -540,6 +545,7 @@ if(BRIDGEENGINE_BUILD_TESTS)
 		src/core/init.c
 		src/core/render_context.c
 		src/frame.c
+		src/render_transaction.c
 		src/transform.c
 		src/error.c
 		src/platform/platform.c
@@ -557,6 +563,7 @@ if(BRIDGEENGINE_BUILD_TESTS)
 		src/core/init.c
 		src/core/render_context.c
 		src/frame.c
+		src/render_transaction.c
 		src/transform.c
 		src/camera.c
 		src/error.c
@@ -605,6 +612,7 @@ if(BRIDGEENGINE_BUILD_TESTS)
 	add_executable(bridgeengine_sprite_batch_test
 		tests/sprite_batch_test.c
 		src/sprite_batch.c
+		src/render_transaction.c
 		src/texture.c
 		src/texture_bc.c
 		src/transform.c
@@ -670,6 +678,7 @@ if(BRIDGEENGINE_BUILD_TESTS)
 	add_executable(bridgeengine_render25d_test
 		tests/render25d_test.c
 		src/render25d.c
+		src/render_transaction.c
 		src/camera3.c
 		src/platform/platform.c
 		src/error.c
@@ -687,6 +696,7 @@ if(BRIDGEENGINE_BUILD_TESTS)
 		src/tilemap25d.c
 		src/tilemap.c
 		src/render25d.c
+		src/render_transaction.c
 		src/camera3.c
 		src/platform/platform.c
 		src/error.c
@@ -949,6 +959,7 @@ if(BRIDGEENGINE_BUILD_TESTS)
 		src/core/render_context.c
 		src/error.c
 		src/frame.c
+		src/render_transaction.c
 		src/transform.c
 		src/platform/platform.c
 	)
@@ -966,6 +977,7 @@ if(BRIDGEENGINE_BUILD_TESTS)
 		src/core/render_context.c
 		src/error.c
 		src/frame.c
+		src/render_transaction.c
 		src/transform.c
 		src/platform/platform.c
 	)
@@ -1080,6 +1092,8 @@ if(BRIDGEENGINE_BUILD_TESTS)
 	add_executable(bridgeengine_text_asset_test
 		tests/text_asset_test.c
 		src/text.c
+		src/render_transaction.c
+		src/error.c
 		src/transform.c
 		src/platform/platform.c
 	)
@@ -1094,6 +1108,8 @@ if(BRIDGEENGINE_BUILD_TESTS)
 	add_executable(bridgeengine_text_cache_test
 		tests/text_cache_test.c
 		src/text.c
+		src/render_transaction.c
+		src/error.c
 		src/transform.c
 		src/core/render_context.c
 		src/platform/platform.c
@@ -1219,6 +1235,34 @@ if(BRIDGEENGINE_BUILD_TESTS)
 	endif()
 
 	if(BRIDGEENGINE_BUILD_SHARED OR BRIDGEENGINE_BUILD_STATIC OR BRIDGEENGINE_BUILD_EXAMPLES)
+		add_executable(bridgeengine_render_transaction_test
+			tests/render_transaction_test.c
+			src/core/init.c
+			src/core/render_context.c
+			src/frame.c
+			src/render_transaction.c
+			src/render25d.c
+			src/camera3.c
+			src/sprite_batch.c
+			src/transform.c
+			src/texture.c
+			src/texture_bc.c
+			src/text.c
+			src/io.c
+			src/error.c
+			src/platform/platform.c
+			src/platform/sdl3/platform_sdl3.c
+			src/platform/sdl3/sdlgpu_renderer.c
+			src/platform/sdl3/keycode.c
+		)
+		bridgeengine_configure_target(bridgeengine_render_transaction_test)
+		target_compile_definitions(bridgeengine_render_transaction_test PRIVATE
+			BAPI_TEXT_CACHE_CAPACITY=2 BRIDGEENGINE_RENDER_TEST)
+		add_test(NAME bridgeengine.render_transaction COMMAND bridgeengine_render_transaction_test
+			WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+		set_tests_properties(bridgeengine.render_transaction PROPERTIES
+			ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy;SDL_RENDER_DRIVER=software")
+
 		add_executable(bridgeengine_media_pack_backend_test
 			tests/media_pack_backend_test.c
 			src/platform/platform.c
@@ -1237,6 +1281,7 @@ if(BRIDGEENGINE_BUILD_TESTS)
 			src/video/video.c
 			src/error.c
 			src/frame.c
+			src/render_transaction.c
 			src/transform.c
 			thirdparty/rzip/rz_lib.c
 		)
@@ -1531,6 +1576,7 @@ if(BRIDGEENGINE_BUILD_XJ380)
 		src/core/version.c
 		src/error.c
 		src/frame.c
+		src/render_transaction.c
 		src/io.c
 		src/pack_stub.c
 		src/gameplay_io_stub.c

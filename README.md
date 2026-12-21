@@ -31,6 +31,7 @@ BridgeEngine 是一个跨平台 2D 图形引擎，提供简洁的 C API。桌面
 | **寻路** | tilemap A*，4/8 邻接，solid 阻挡 |
 | **2.5D Demo** | `bridgeengine_demo25d_example`：等距房间、瓦片高度、遮挡、阴影、雾 |
 | **2.5D** | 正交斜视相机、延迟深度排序、瓦片竖直面、阴影、环境光与距离雾 |
+| **绘制事务** | 桌面双缓冲，场景和 HUD 分段绘制，整帧提交或取消 |
 | **序列化** | `.btm` 关卡与 `.bworld` 实体树文本格式，带版本头与原子写入 |
 | **资产清单** | `assets.manifest` + `bcli assets scan/verify`，缺资产构建期即失败 |
 | **定时器** | 帧驱动 one-shot / repeating，回调内可 cancel |
@@ -111,7 +112,7 @@ Windows 请在 PowerShell 执行：
 
 脚本会检查 Visual Studio Build Tools 的 C++ 工作负载，并在指定依赖目录（默认
 `.bridgeengine-deps/vcpkg`）中引导 vcpkg，无需管理员权限。它默认构建 `ffmpeg:x64-windows`、
-`sdl3`、`sdl3-image[png]` 和 `sdl3-ttf`；可用 `-Triplet` 或 `VCPKG_TARGET_TRIPLET` 环境变量覆盖目标 triplet。
+`sdl3[vulkan]`、`sdl3-image[png]` 和 `sdl3-ttf`；可用 `-Triplet` 或 `VCPKG_TARGET_TRIPLET` 环境变量覆盖目标 triplet。
 完成后使用脚本输出的 `CMAKE_TOOLCHAIN_FILE` 和 `VCPKG_TARGET_TRIPLET` 参数配置 CMake。
 
 vcpkg 的 `sdl3-image` 默认不编译图像编解码器，需要按需启用 feature（如 `sdl3-image[png]`）才能用

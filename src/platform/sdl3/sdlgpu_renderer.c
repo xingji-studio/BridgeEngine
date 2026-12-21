@@ -35,7 +35,14 @@ typedef struct {
 	int				count;
 } sdlgpu_range_t;
 
+typedef struct {
+	SDL_GPUTexture *texture;
+	Uint32			width;
+	Uint32			height;
+} sdlgpu_target_t;
+
 struct sdlgpu_texture {
+	struct sdlgpu_texture *next;
 	struct sdlgpu_context *context;
 	SDL_GPUDevice	   *device;
 	SDL_GPUTexture	   *texture;
@@ -54,13 +61,14 @@ struct sdlgpu_context {
 	SDL_GPUSampler			*sampler;
 	SDL_GPUTexture			*white_texture;
 	SDL_GPUBuffer			*vertex_buffer;
-	SDL_GPUTransferBuffer *pending_transfers[128];
-	int					  pending_transfer_count;
 	SDL_GPUCommandBuffer	*command_buffer;
-	SDL_GPURenderPass		*render_pass;
-	SDL_GPUTexture			*swapchain_texture;
-	Uint32					 swapchain_width;
-	Uint32					 swapchain_height;
+	struct sdlgpu_texture	*retired;
+	sdlgpu_target_t			 front;
+	sdlgpu_target_t			 back;
+	Uint32					 target_width;
+	Uint32					 target_height;
+	bool					 ready;
+	bool					 failed;
 
 	sdlgpu_vertex_t *vertices;
 	int				 vertex_count;
@@ -83,6 +91,16 @@ struct sdlgpu_context {
 	int		in_frame;
 };
 
+#ifdef BRIDGEENGINE_RENDER_TEST
+SDL_GPUTexture *sdlgpu_test_front(struct sdlgpu_context *gpu, SDL_GPUDevice **device,
+								  SDL_GPUTextureFormat *format)
+{
+	*device = gpu->device;
+	*format = gpu->swapchain_format;
+	return gpu->front.texture;
+}
+#endif
+
 static float sdlgpu_min(float a, float b)
 {
 	return a < b ? a : b;
@@ -92,7 +110,10 @@ static void sdlgpu_range_end(struct sdlgpu_context *gpu)
 {
 	int count = gpu->vertex_count - gpu->range_start;
 	if (count <= 0 || gpu->current_texture == NULL) return;
-	if (gpu->range_count >= SDLGPU_MAX_RANGES) return;
+	if (gpu->range_count >= SDLGPU_MAX_RANGES) {
+		gpu->failed = true;
+		return;
+	}
 	sdlgpu_range_t *range = &gpu->ranges[gpu->range_count++];
 	range->texture		  = gpu->current_texture;
 	range->count		  = count;
@@ -111,21 +132,24 @@ static void sdlgpu_use_texture(struct sdlgpu_context *gpu, SDL_GPUTexture *textu
 static void sdlgpu_emit(struct sdlgpu_context *gpu, float x, float y, float u, float v, float r,
 						float g, float b, float a)
 {
-	if (gpu->vertex_count >= SDLGPU_MAX_VERTICES) return;
+	if (gpu->vertex_count >= SDLGPU_MAX_VERTICES) {
+		gpu->failed = true;
+		return;
+	}
 
 	float scale_x = 1.0f, scale_y = 1.0f, offset_x = 0.0f, offset_y = 0.0f;
-	if (gpu->logical_width > 0 && gpu->logical_height > 0 && gpu->swapchain_width > 0 &&
-		gpu->swapchain_height > 0) {
-		float scale = sdlgpu_min((float)gpu->swapchain_width / (float)gpu->logical_width,
-								 (float)gpu->swapchain_height / (float)gpu->logical_height);
+	if (gpu->logical_width > 0 && gpu->logical_height > 0 && gpu->target_width > 0 &&
+		gpu->target_height > 0) {
+		float scale = sdlgpu_min((float)gpu->target_width / (float)gpu->logical_width,
+								 (float)gpu->target_height / (float)gpu->logical_height);
 		scale_x = scale_y = scale;
-		offset_x = ((float)gpu->swapchain_width - (float)gpu->logical_width * scale) * 0.5f;
-		offset_y = ((float)gpu->swapchain_height - (float)gpu->logical_height * scale) * 0.5f;
+		offset_x		  = ((float)gpu->target_width - (float)gpu->logical_width * scale) * 0.5f;
+		offset_y		  = ((float)gpu->target_height - (float)gpu->logical_height * scale) * 0.5f;
 	}
 
 	sdlgpu_vertex_t *vertex = &gpu->vertices[gpu->vertex_count++];
-	vertex->x				 = ((x * scale_x + offset_x) / (float)gpu->swapchain_width) * 2.0f - 1.0f;
-	vertex->y				 = 1.0f - ((y * scale_y + offset_y) / (float)gpu->swapchain_height) * 2.0f;
+	vertex->x				 = ((x * scale_x + offset_x) / (float)gpu->target_width) * 2.0f - 1.0f;
+	vertex->y				 = 1.0f - ((y * scale_y + offset_y) / (float)gpu->target_height) * 2.0f;
 	vertex->u				 = u;
 	vertex->v				 = v;
 	vertex->r				 = r;
@@ -154,25 +178,78 @@ static void sdlgpu_emit_quad(struct sdlgpu_context *gpu, float x0, float y0, flo
 
 static void sdlgpu_begin_frame(struct sdlgpu_context *gpu)
 {
-	if (gpu->in_frame) return;
-
+	if (gpu->in_frame || gpu->ready) return;
+	int w, h;
+	if (!SDL_GetWindowSizeInPixels(gpu->window, &w, &h) || w <= 0 || h <= 0) return;
 	gpu->command_buffer = SDL_AcquireGPUCommandBuffer(gpu->device);
-	if (gpu->command_buffer == NULL) return;
+	if (!gpu->command_buffer) return;
 
-	if (!SDL_WaitAndAcquireGPUSwapchainTexture(gpu->command_buffer, gpu->window,
-											   &gpu->swapchain_texture, &gpu->swapchain_width,
-											   &gpu->swapchain_height) ||
-		gpu->swapchain_texture == NULL) {
-		SDL_CancelGPUCommandBuffer(gpu->command_buffer);
-		gpu->command_buffer = NULL;
-		return;
-	}
-
+	/* No swapchain image is acquired until the last step of presentation. */
+	gpu->target_width	 = (Uint32)w;
+	gpu->target_height	 = (Uint32)h;
 	gpu->vertex_count	 = 0;
 	gpu->range_count	 = 0;
 	gpu->range_start	 = 0;
 	gpu->current_texture = NULL;
+	gpu->failed			 = false;
 	gpu->in_frame		 = 1;
+}
+
+static bool sdlgpu_submit(struct sdlgpu_context *gpu)
+{
+	bool ok				= SDL_SubmitGPUCommandBuffer(gpu->command_buffer);
+	gpu->command_buffer = NULL;
+	gpu->in_frame		= 0;
+	gpu->ready			= false;
+
+	/* Ranges hold raw texture pointers until their draw calls are recorded. */
+	while (gpu->retired) {
+		struct sdlgpu_texture *texture = gpu->retired;
+		gpu->retired				   = texture->next;
+		SDL_ReleaseGPUTexture(gpu->device, texture->texture);
+		free(texture);
+	}
+	return ok;
+}
+
+int sdlgpu_transaction_begin(struct sdlgpu_context *gpu)
+{
+	/* A legacy clear before begin may already have opened a command buffer. */
+	if (gpu->ready) return -1;
+	if (gpu->in_frame) sdlgpu_transaction_abort(gpu);
+	sdlgpu_begin_frame(gpu);
+	if (!gpu->in_frame) return -1;
+
+	if (!gpu->back.texture || gpu->back.width != gpu->target_width ||
+		gpu->back.height != gpu->target_height) {
+		SDL_GPUTextureCreateInfo info;
+		SDL_zero(info);
+		info.type	= SDL_GPU_TEXTURETYPE_2D;
+		info.format = gpu->swapchain_format;
+		info.usage	= SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+		info.width	= gpu->target_width;
+		info.height = gpu->target_height;
+		info.layer_count_or_depth = 1;
+		info.num_levels			  = 1;
+		info.sample_count		  = SDL_GPU_SAMPLECOUNT_1;
+		SDL_GPUTexture *texture	  = SDL_CreateGPUTexture(gpu->device, &info);
+		if (!texture) {
+			SDL_CancelGPUCommandBuffer(gpu->command_buffer);
+			gpu->command_buffer = NULL;
+			gpu->in_frame		= 0;
+			return -1;
+		}
+		if (gpu->back.texture) SDL_ReleaseGPUTexture(gpu->device, gpu->back.texture);
+		gpu->back = (sdlgpu_target_t){texture, info.width, info.height};
+	}
+	return 0;
+}
+
+void sdlgpu_transaction_abort(struct sdlgpu_context *gpu)
+{
+	/* Complete texture uploads shared with future frames. Neither a pending
+	 * batch nor a sealed offscreen image has acquired a swapchain texture. */
+	if (gpu->command_buffer) sdlgpu_submit(gpu);
 }
 
 static int sdlgpu_create_pipeline(struct sdlgpu_context *gpu)
@@ -379,20 +456,16 @@ static int sdlgpu_upload(struct sdlgpu_texture *texture, const void *pixels, int
 	region.d	   = 1;
 
 	SDL_GPUCopyPass *copy_pass = SDL_BeginGPUCopyPass(command);
+	if (!copy_pass) {
+		if (!in_frame) SDL_CancelGPUCommandBuffer(command);
+		SDL_ReleaseGPUTransferBuffer(device, transfer);
+		return -1;
+	}
 	SDL_UploadToGPUTexture(copy_pass, &source, &region, false);
 	SDL_EndGPUCopyPass(copy_pass);
-	if (in_frame) {
-		if (gpu->pending_transfer_count < (int)(sizeof(gpu->pending_transfers) /
-											   sizeof(gpu->pending_transfers[0]))) {
-			gpu->pending_transfers[gpu->pending_transfer_count++] = transfer;
-		} else {
-			SDL_ReleaseGPUTransferBuffer(device, transfer);
-		}
-	} else {
-		SDL_SubmitGPUCommandBuffer(command);
-		SDL_WaitForGPUIdle(device);
-		SDL_ReleaseGPUTransferBuffer(device, transfer);
-	}
+	/* SDL defers the actual release while a command references this transfer. */
+	SDL_ReleaseGPUTransferBuffer(device, transfer);
+	if (!in_frame && !SDL_SubmitGPUCommandBuffer(command)) return -1;
 	return 0;
 }
 
@@ -490,6 +563,7 @@ struct sdlgpu_context *sdlgpu_create(plat_window_t window)
 	}
 	if (sdlgpu_upload(white_texture->gpu, white, 4, 1, 1) != 0) {
 		sdlgpu_destroy_texture(white_texture);
+		free(white_texture);
 		sdlgpu_destroy(gpu);
 		return NULL;
 	}
@@ -503,8 +577,9 @@ struct sdlgpu_context *sdlgpu_create(plat_window_t window)
 void sdlgpu_destroy(struct sdlgpu_context *gpu)
 {
 	if (gpu == NULL) return;
-	const char *error = NULL;
-	(void)error;
+	sdlgpu_transaction_abort(gpu);
+	if (gpu->front.texture) SDL_ReleaseGPUTexture(gpu->device, gpu->front.texture);
+	if (gpu->back.texture) SDL_ReleaseGPUTexture(gpu->device, gpu->back.texture);
 	if (gpu->vertex_shader) SDL_ReleaseGPUShader(gpu->device, gpu->vertex_shader);
 	if (gpu->fragment_shader) SDL_ReleaseGPUShader(gpu->device, gpu->fragment_shader);
 	if (gpu->pipeline) SDL_ReleaseGPUGraphicsPipeline(gpu->device, gpu->pipeline);
@@ -534,7 +609,7 @@ void sdlgpu_set_blend(struct sdlgpu_context *gpu, plat_blend_mode_t mode)
 
 void sdlgpu_render_clear(struct sdlgpu_context *gpu)
 {
-	if (gpu == NULL || gpu->in_frame) return;
+	if (gpu == NULL || gpu->ready) return;
 	gpu->clear_r = gpu->r;
 	gpu->clear_g = gpu->g;
 	gpu->clear_b = gpu->b;
@@ -542,40 +617,51 @@ void sdlgpu_render_clear(struct sdlgpu_context *gpu)
 	sdlgpu_begin_frame(gpu);
 }
 
-void sdlgpu_render_present(struct sdlgpu_context *gpu)
+static bool sdlgpu_upload_vertices(struct sdlgpu_context *gpu, Uint32 size)
 {
-	if (gpu == NULL) return;
-	if (!gpu->in_frame) sdlgpu_begin_frame(gpu);
-	if (!gpu->in_frame) return;
-
-	if (gpu->current_texture != NULL) sdlgpu_range_end(gpu);
-
-	Uint32 vertex_bytes = (Uint32)(gpu->vertex_count * sizeof(sdlgpu_vertex_t));
-	SDL_GPUTransferBuffer *transfer = NULL;
-	if (vertex_bytes > 0) {
-		SDL_GPUTransferBufferCreateInfo transfer_info;
-		SDL_zero(transfer_info);
-		transfer_info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
-		transfer_info.size	= vertex_bytes;
-		transfer = SDL_CreateGPUTransferBuffer(gpu->device, &transfer_info);
-		if (transfer != NULL) {
-			void *mapped = SDL_MapGPUTransferBuffer(gpu->device, transfer, false);
-			if (mapped != NULL) {
-				memcpy(mapped, gpu->vertices, vertex_bytes);
-				SDL_UnmapGPUTransferBuffer(gpu->device, transfer);
-
-				SDL_GPUTransferBufferLocation source = {transfer, 0};
-				SDL_GPUBufferRegion destination		 = {gpu->vertex_buffer, 0, vertex_bytes};
-				SDL_GPUCopyPass *copy_pass = SDL_BeginGPUCopyPass(gpu->command_buffer);
-				SDL_UploadToGPUBuffer(copy_pass, &source, &destination, false);
-				SDL_EndGPUCopyPass(copy_pass);
-			}
-		}
+	SDL_GPUTransferBufferCreateInfo info;
+	SDL_zero(info);
+	info.usage						= SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+	info.size						= size;
+	SDL_GPUTransferBuffer *transfer = SDL_CreateGPUTransferBuffer(gpu->device, &info);
+	if (!transfer) return false;
+	void *mapped = SDL_MapGPUTransferBuffer(gpu->device, transfer, false);
+	if (!mapped) {
+		SDL_ReleaseGPUTransferBuffer(gpu->device, transfer);
+		return false;
 	}
+	memcpy(mapped, gpu->vertices, size);
+	SDL_UnmapGPUTransferBuffer(gpu->device, transfer);
+
+	SDL_GPUCopyPass *copy = SDL_BeginGPUCopyPass(gpu->command_buffer);
+	if (copy) {
+		SDL_GPUTransferBufferLocation source = {transfer, 0};
+		SDL_GPUBufferRegion			  dest	 = {gpu->vertex_buffer, 0, size};
+		SDL_UploadToGPUBuffer(copy, &source, &dest, true);
+		SDL_EndGPUCopyPass(copy);
+	}
+	SDL_ReleaseGPUTransferBuffer(gpu->device, transfer);
+	return copy != NULL;
+}
+
+static bool sdlgpu_acquire_window(struct sdlgpu_context *gpu, sdlgpu_target_t *target)
+{
+	return SDL_WaitAndAcquireGPUSwapchainTexture(gpu->command_buffer, gpu->window, &target->texture,
+												 &target->width, &target->height) &&
+		   target->texture != NULL;
+}
+
+static bool sdlgpu_draw_frame(struct sdlgpu_context *gpu, sdlgpu_target_t output)
+{
+	if (gpu->current_texture) sdlgpu_range_end(gpu);
+	if (gpu->failed) return false;
+	Uint32 size = (Uint32)(gpu->vertex_count * sizeof(sdlgpu_vertex_t));
+	if (size && !sdlgpu_upload_vertices(gpu, size)) return false;
+	if (!output.texture && !sdlgpu_acquire_window(gpu, &output)) return false;
 
 	SDL_GPUColorTargetInfo target;
 	SDL_zero(target);
-	target.texture		 = gpu->swapchain_texture;
+	target.texture		 = output.texture;
 	target.load_op		 = SDL_GPU_LOADOP_CLEAR;
 	target.store_op		 = SDL_GPU_STOREOP_STORE;
 	target.clear_color.r = gpu->clear_r / 255.0f;
@@ -583,43 +669,62 @@ void sdlgpu_render_present(struct sdlgpu_context *gpu)
 	target.clear_color.b = gpu->clear_b / 255.0f;
 	target.clear_color.a = gpu->clear_a / 255.0f;
 
-	SDL_GPURenderPass *render_pass =
-		SDL_BeginGPURenderPass(gpu->command_buffer, &target, 1, NULL);
-	if (render_pass != NULL) {
-		SDL_GPUViewport viewport = {0.0f, 0.0f, (float)gpu->swapchain_width,
-									(float)gpu->swapchain_height, 0.0f, 1.0f};
-		SDL_SetGPUViewport(render_pass, &viewport);
-		SDL_BindGPUGraphicsPipeline(render_pass, gpu->pipeline);
-
-		if (vertex_bytes > 0 && transfer != NULL) {
-			SDL_GPUBufferBinding binding = {gpu->vertex_buffer, 0};
-			SDL_BindGPUVertexBuffers(render_pass, 0, &binding, 1);
-
-			for (int i = 0; i < gpu->range_count; i++) {
-				SDL_GPUTextureSamplerBinding texture_binding = {gpu->ranges[i].texture,
-																gpu->sampler};
-				SDL_BindGPUFragmentSamplers(render_pass, 0, &texture_binding, 1);
-				SDL_DrawGPUPrimitives(render_pass, (Uint32)gpu->ranges[i].count, 1,
-									  (Uint32)gpu->ranges[i].first, 0);
-			}
+	SDL_GPURenderPass *pass = SDL_BeginGPURenderPass(gpu->command_buffer, &target, 1, NULL);
+	if (!pass) return false;
+	SDL_GPUViewport viewport = {0.0f, 0.0f, (float)output.width, (float)output.height, 0.0f, 1.0f};
+	SDL_SetGPUViewport(pass, &viewport);
+	SDL_BindGPUGraphicsPipeline(pass, gpu->pipeline);
+	if (size) {
+		SDL_GPUBufferBinding binding = {gpu->vertex_buffer, 0};
+		SDL_BindGPUVertexBuffers(pass, 0, &binding, 1);
+		for (int i = 0; i < gpu->range_count; i++) {
+			const sdlgpu_range_t		*range	 = &gpu->ranges[i];
+			SDL_GPUTextureSamplerBinding sampler = {range->texture, gpu->sampler};
+			SDL_BindGPUFragmentSamplers(pass, 0, &sampler, 1);
+			SDL_DrawGPUPrimitives(pass, (Uint32)range->count, 1, (Uint32)range->first, 0);
 		}
-		SDL_EndGPURenderPass(render_pass);
+	}
+	SDL_EndGPURenderPass(pass);
+	return true;
+}
+
+int sdlgpu_transaction_commit(struct sdlgpu_context *gpu)
+{
+	if (!gpu->in_frame || !sdlgpu_draw_frame(gpu, gpu->back)) return -1;
+	gpu->in_frame = 0;
+	gpu->ready	  = true;
+	return 0;
+}
+
+void sdlgpu_render_present(struct sdlgpu_context *gpu)
+{
+	if (!gpu || !gpu->command_buffer) return;
+	sdlgpu_target_t window = {0};
+	if (!gpu->ready) {
+		sdlgpu_draw_frame(gpu, window);
+		sdlgpu_submit(gpu);
+		return;
 	}
 
-	SDL_SubmitGPUCommandBuffer(gpu->command_buffer);
-	gpu->command_buffer = NULL;
-	if (transfer != NULL) SDL_ReleaseGPUTransferBuffer(gpu->device, transfer);
-	SDL_WaitForGPUIdle(gpu->device);
-	for (int i = 0; i < gpu->pending_transfer_count; i++) {
-		SDL_ReleaseGPUTransferBuffer(gpu->device, gpu->pending_transfers[i]);
+	bool acquired = sdlgpu_acquire_window(gpu, &window);
+	if (acquired) {
+		SDL_GPUBlitInfo blit;
+		SDL_zero(blit);
+		blit.source.texture		 = gpu->back.texture;
+		blit.source.w			 = gpu->back.width;
+		blit.source.h			 = gpu->back.height;
+		blit.destination.texture = window.texture;
+		blit.destination.w		 = window.width;
+		blit.destination.h		 = window.height;
+		blit.load_op			 = SDL_GPU_LOADOP_DONT_CARE;
+		blit.filter				 = SDL_GPU_FILTER_NEAREST;
+		SDL_BlitGPUTexture(gpu->command_buffer, &blit);
 	}
-	gpu->pending_transfer_count = 0;
-
-	gpu->in_frame		 = 0;
-	gpu->vertex_count	 = 0;
-	gpu->range_count	 = 0;
-	gpu->range_start	 = 0;
-	gpu->current_texture = NULL;
+	if (sdlgpu_submit(gpu) && acquired) {
+		sdlgpu_target_t previous = gpu->front;
+		gpu->front				 = gpu->back;
+		gpu->back				 = previous;
+	}
 }
 
 void sdlgpu_render_point(struct sdlgpu_context *gpu, float x, float y)
@@ -808,9 +913,11 @@ plat_texture_t sdlgpu_create_texture_from_surface(struct sdlgpu_context *gpu, pl
 	plat_texture_t texture =
 		sdlgpu_make_texture(gpu, converted->w, converted->h,
 							SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM);
-	if (texture != NULL) {
-		sdlgpu_upload(texture->gpu, converted->pixels, converted->pitch, converted->w,
-					  converted->h);
+	if (texture && sdlgpu_upload(texture->gpu, converted->pixels, converted->pitch, converted->w,
+								 converted->h) != 0) {
+		sdlgpu_destroy_texture(texture);
+		free(texture);
+		texture = NULL;
 	}
 	SDL_DestroySurface(converted);
 	return texture;
@@ -840,10 +947,14 @@ int sdlgpu_update_texture(plat_texture_t texture, const void *pixels, int pitch)
 
 void sdlgpu_destroy_texture(plat_texture_t texture)
 {
-	if (texture == NULL || texture->gpu == NULL) return;
-	if (texture->gpu->texture != NULL) {
-		SDL_ReleaseGPUTexture(texture->gpu->device, texture->gpu->texture);
-	}
-	free(texture->gpu);
+	if (!texture || !texture->gpu) return;
+	struct sdlgpu_texture *item = texture->gpu;
 	texture->gpu = NULL;
+	if (item->context->command_buffer) {
+		item->next			   = item->context->retired;
+		item->context->retired = item;
+	} else {
+		SDL_ReleaseGPUTexture(item->device, item->texture);
+		free(item);
+	}
 }

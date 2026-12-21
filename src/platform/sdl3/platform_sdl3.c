@@ -279,6 +279,8 @@ static plat_renderer_t sdl3_create_renderer(plat_window_t window)
 			return r;
 		}
 		if (g_requested_backend == SDL3_BACKEND_VULKAN) {
+			SDL_LogError(SDL_LOG_CATEGORY_RENDER, "Vulkan renderer creation failed: %s",
+						 SDL_GetError());
 			free(r);
 			return NULL;
 		}
@@ -304,6 +306,8 @@ static void sdl3_destroy_renderer(plat_renderer_t renderer)
 		if (renderer->gpu != NULL) {
 			sdlgpu_destroy(renderer->gpu);
 		} else if (renderer->renderer != NULL) {
+			if (renderer->front) SDL_DestroyTexture(renderer->front);
+			if (renderer->back) SDL_DestroyTexture(renderer->back);
 			SDL_DestroyRenderer(renderer->renderer);
 		}
 		free(renderer);
@@ -348,7 +352,7 @@ static void sdl3_set_render_draw_color(plat_renderer_t renderer, uint8_t r, uint
 	if (renderer->gpu != NULL) {
 		sdlgpu_set_color(renderer->gpu, r, g, b, a);
 	} else if (renderer->renderer != NULL) {
-		SDL_SetRenderDrawColor(renderer->renderer, r, g, b, a);
+		if (!SDL_SetRenderDrawColor(renderer->renderer, r, g, b, a)) renderer->draw_failed = true;
 	}
 }
 
@@ -369,16 +373,73 @@ static void sdl3_render_clear(plat_renderer_t renderer)
 	if (renderer->gpu != NULL) {
 		sdlgpu_render_clear(renderer->gpu);
 	} else if (renderer->renderer != NULL) {
-		SDL_RenderClear(renderer->renderer);
+		if (!SDL_RenderClear(renderer->renderer)) renderer->draw_failed = true;
 	}
+}
+
+static int sdl3_transaction_begin(plat_renderer_t renderer)
+{
+	if (renderer->gpu) return sdlgpu_transaction_begin(renderer->gpu);
+
+	SDL_Renderer				   *sdl = renderer->renderer;
+	int								w, h;
+	SDL_RendererLogicalPresentation mode;
+	if (SDL_GetRenderTarget(sdl) || !SDL_GetRenderLogicalPresentation(sdl, &w, &h, &mode))
+		return -1;
+	if (mode == SDL_LOGICAL_PRESENTATION_DISABLED && !SDL_GetRenderOutputSize(sdl, &w, &h))
+		return -1;
+	if (w <= 0 || h <= 0) return -1;
+
+	/* Allocate each slot on first use. A resize never destroys the last good image. */
+	if (!renderer->back || renderer->back->w != w || renderer->back->h != h) {
+		SDL_Texture *back =
+			SDL_CreateTexture(sdl, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_TARGET, w, h);
+		if (!back) return -1;
+		if (!SDL_SetTextureBlendMode(back, SDL_BLENDMODE_NONE)) {
+			SDL_DestroyTexture(back);
+			return -1;
+		}
+		if (renderer->back) SDL_DestroyTexture(renderer->back);
+		renderer->back = back;
+	}
+	renderer->draw_failed = false;
+	return SDL_SetRenderTarget(sdl, renderer->back) ? 0 : -1;
+}
+
+static int sdl3_transaction_commit(plat_renderer_t renderer)
+{
+	if (renderer->gpu) return sdlgpu_transaction_commit(renderer->gpu);
+	if (renderer->draw_failed || SDL_GetRenderTarget(renderer->renderer) != renderer->back ||
+		!SDL_SetRenderTarget(renderer->renderer, NULL))
+		return -1;
+	renderer->ready = true;
+	return 0;
+}
+
+static void sdl3_transaction_abort(plat_renderer_t renderer)
+{
+	if (renderer->gpu) {
+		sdlgpu_transaction_abort(renderer->gpu);
+		return;
+	}
+	SDL_SetRenderTarget(renderer->renderer, NULL);
+	renderer->ready = false;
 }
 
 static void sdl3_render_present(plat_renderer_t renderer)
 {
 	if (!renderer) return;
-	if (renderer->gpu != NULL) {
+	if (renderer->gpu) {
 		sdlgpu_render_present(renderer->gpu);
-	} else if (renderer->renderer != NULL) {
+	} else if (renderer->ready) {
+		renderer->ready = false;
+		if (SDL_RenderTexture(renderer->renderer, renderer->back, NULL, NULL) &&
+			SDL_RenderPresent(renderer->renderer)) {
+			SDL_Texture *previous = renderer->front;
+			renderer->front		  = renderer->back;
+			renderer->back		  = previous;
+		}
+	} else if (renderer->renderer) {
 		SDL_RenderPresent(renderer->renderer);
 	}
 }
@@ -389,7 +450,7 @@ static void sdl3_render_point(plat_renderer_t renderer, float x, float y)
 	if (renderer->gpu != NULL) {
 		sdlgpu_render_point(renderer->gpu, x, y);
 	} else if (renderer->renderer != NULL) {
-		SDL_RenderPoint(renderer->renderer, x, y);
+		if (!SDL_RenderPoint(renderer->renderer, x, y)) renderer->draw_failed = true;
 	}
 }
 
@@ -399,7 +460,7 @@ static void sdl3_render_line(plat_renderer_t renderer, float x1, float y1, float
 	if (renderer->gpu != NULL) {
 		sdlgpu_render_line(renderer->gpu, x1, y1, x2, y2);
 	} else if (renderer->renderer != NULL) {
-		SDL_RenderLine(renderer->renderer, x1, y1, x2, y2);
+		if (!SDL_RenderLine(renderer->renderer, x1, y1, x2, y2)) renderer->draw_failed = true;
 	}
 }
 
@@ -410,7 +471,7 @@ static void sdl3_render_rect(plat_renderer_t renderer, float x, float y, float w
 		sdlgpu_render_rect(renderer->gpu, x, y, w, h);
 	} else if (renderer->renderer != NULL) {
 		SDL_FRect rect = {x, y, w, h};
-		SDL_RenderRect(renderer->renderer, &rect);
+		if (!SDL_RenderRect(renderer->renderer, &rect)) renderer->draw_failed = true;
 	}
 }
 
@@ -421,7 +482,7 @@ static void sdl3_render_fill_rect(plat_renderer_t renderer, float x, float y, fl
 		sdlgpu_render_fill_rect(renderer->gpu, x, y, w, h);
 	} else if (renderer->renderer != NULL) {
 		SDL_FRect rect = {x, y, w, h};
-		SDL_RenderFillRect(renderer->renderer, &rect);
+		if (!SDL_RenderFillRect(renderer->renderer, &rect)) renderer->draw_failed = true;
 	}
 }
 
@@ -433,7 +494,8 @@ static void sdl3_render_texture(plat_renderer_t renderer, plat_texture_t texture
 		sdlgpu_render_texture(renderer->gpu, texture, x, y, w, h);
 	} else if (renderer->renderer != NULL) {
 		SDL_FRect dest = {x, y, w, h};
-		SDL_RenderTexture(renderer->renderer, texture->texture, NULL, &dest);
+		if (!SDL_RenderTexture(renderer->renderer, texture->texture, NULL, &dest))
+			renderer->draw_failed = true;
 	}
 }
 
@@ -450,7 +512,8 @@ static void sdl3_render_fill_triangle(plat_renderer_t renderer, float x1, float 
 			{{x2, y2}, {r / 255.0f, g / 255.0f, b / 255.0f, a / 255.0f}, {0.0f, 0.0f}},
 			{{x3, y3}, {r / 255.0f, g / 255.0f, b / 255.0f, a / 255.0f}, {0.0f, 0.0f}},
 		};
-		SDL_RenderGeometry(renderer->renderer, NULL, vertices, 3, NULL, 0);
+		if (!SDL_RenderGeometry(renderer->renderer, NULL, vertices, 3, NULL, 0))
+			renderer->draw_failed = true;
 	}
 }
 
@@ -473,13 +536,14 @@ static void sdl3_render_texture_ex(plat_renderer_t renderer, plat_texture_t text
 	SDL_FPoint	 center	   = {pivot ? pivot->x : dst->w * 0.5f, pivot ? pivot->y : dst->h * 0.5f};
 	SDL_FlipMode flip_mode = (SDL_FlipMode)flip;
 
-	SDL_SetTextureColorMod(texture->texture, r, g, b);
-	SDL_SetTextureAlphaMod(texture->texture, a);
-	SDL_RenderTextureRotated(renderer->renderer, texture->texture, src ? &src_rect : NULL,
-							 &dst_rect, (double)(rotation * 57.29577951308232f),
-							 pivot ? &center : NULL, flip_mode);
-	SDL_SetTextureColorMod(texture->texture, 255, 255, 255);
-	SDL_SetTextureAlphaMod(texture->texture, 255);
+	if (!SDL_SetTextureColorMod(texture->texture, r, g, b)) renderer->draw_failed = true;
+	if (!SDL_SetTextureAlphaMod(texture->texture, a)) renderer->draw_failed = true;
+	if (!SDL_RenderTextureRotated(renderer->renderer, texture->texture, src ? &src_rect : NULL,
+								  &dst_rect, (double)(rotation * 57.29577951308232f),
+								  pivot ? &center : NULL, flip_mode))
+		renderer->draw_failed = true;
+	if (!SDL_SetTextureColorMod(texture->texture, 255, 255, 255)) renderer->draw_failed = true;
+	if (!SDL_SetTextureAlphaMod(texture->texture, 255)) renderer->draw_failed = true;
 }
 
 static void sdl3_render_geometry_textured(plat_renderer_t renderer, plat_texture_t texture,
@@ -495,7 +559,10 @@ static void sdl3_render_geometry_textured(plat_renderer_t renderer, plat_texture
 	if (renderer->renderer == NULL) return;
 
 	SDL_Vertex *sdl_vertices = malloc(sizeof(SDL_Vertex) * (size_t)vertex_count);
-	if (!sdl_vertices) return;
+	if (!sdl_vertices) {
+		renderer->draw_failed = true;
+		return;
+	}
 
 	for (int i = 0; i < vertex_count; i++) {
 		sdl_vertices[i].position.x	= vertices[i].x;
@@ -508,8 +575,9 @@ static void sdl3_render_geometry_textured(plat_renderer_t renderer, plat_texture
 		sdl_vertices[i].tex_coord.y = vertices[i].v;
 	}
 
-	SDL_RenderGeometry(renderer->renderer, texture->texture, sdl_vertices, vertex_count, indices,
-					   index_count);
+	if (!SDL_RenderGeometry(renderer->renderer, texture->texture, sdl_vertices, vertex_count,
+							indices, index_count))
+		renderer->draw_failed = true;
 	free(sdl_vertices);
 }
 
@@ -1184,6 +1252,9 @@ static const plat_interface_t sdl3_interface = {
 			.render_fill_triangle		= sdl3_render_fill_triangle,
 			.render_texture_ex			= sdl3_render_texture_ex,
 			.render_geometry_textured	= sdl3_render_geometry_textured,
+			.transaction_begin			= sdl3_transaction_begin,
+			.transaction_commit			= sdl3_transaction_commit,
+			.transaction_abort			= sdl3_transaction_abort,
 		},
 	.texture =
 		{
