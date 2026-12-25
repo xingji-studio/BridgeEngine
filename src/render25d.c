@@ -1,3 +1,5 @@
+/* Modified 2026-12-25: added camera-facing billboard sprite rendering. */
+
 #include "BridgeEngine.h"
 #include "internal/bapi_internal.h"
 #include "internal/engine/render25d_internal.h"

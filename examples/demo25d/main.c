@@ -4,6 +4,8 @@
  * A single-room showcase for the orthographic 2.5D pipeline: tilemap height,
  * baseline depth sorting, wall occlusion, ground shadows, ambient light and
  * distance fog. Gameplay stays on the (x, y) plane; z is height only.
+ * Modified 2026-12-25: updated the fox sprite animation and camera-facing
+ * character rendering.
  */
 
 #include "BridgeEngine.h"

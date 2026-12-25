@@ -1,5 +1,7 @@
 #pragma once
 
+/* Modified 2026-12-25: added the 2.5D camera-facing billboard sprite API. */
+
 #include "bridgeengine_version.h"
 
 #include <stdarg.h>

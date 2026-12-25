@@ -308,4 +308,9 @@ SDK 其余依赖（SDL3、SDL3_image、SDL3_ttf、FFmpeg）由使用者按需安
 
 ## License
 
-[XINGJI Open Sources License 2.0](LICENSE)
+[Dogmilk LICENSE Version 1.1](LICENSE-DOGMILK) or [Apache License 2.0](LICENSE-APACHE),
+at your option. See [LICENSE](LICENSE) for the dual-license notice and the separate
+license for the generated fox character sprite sheet.
+
+`examples/assets/demo25d/hero_fox_8dir.png` is excluded from the source-code licenses
+and is provided under [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/).

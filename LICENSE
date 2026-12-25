@@ -1,6 +1,20 @@
-XINGJI Open Sources License 2.0
-=============================================================
-Copyright(C) XINGJI Interactive Software 2017-2025 All rights reserved.
+BridgeEngine License
+====================
 
-任何 个人\组织 均可以完全免费使用受到这个许可证保护的项目，并且不强制要求开放源代码。但在使用过程中导致的任何问题，作者均不承担。如果一个项目所使用的项目使用了本许可证并且项目 开发者\开发组 不是\不属于XINGJI Interactive Software，则必须在项目中声明来源并在输出文件根目录放置本许可证。本项目可用于盈利项目。
-Any individual or organization may use the projects protected by this license completely free of charge, and there is no mandatory requirement to open the source code. However, the author assumes no responsibility for any issues arising during use. If a project utilizes another project that is licensed under this license and the project developer or development team is not affiliated with XINGJI Interactive Software, the source must be acknowledged in the project, and this license must be placed in the root directory of the output files. This project may be used for profit-making purposes.
+BridgeEngine source code is offered under a dual license. You may use it under either
+license at your option:
+
+1. Dogmilk LICENSE Version 1.1, provided in LICENSE-DOGMILK.
+2. Apache License, Version 2.0, provided in LICENSE-APACHE.
+
+Character sprite exception
+--------------------------
+The generated character sprite sheet at
+examples/assets/demo25d/hero_fox_8dir.png is excluded from the software licenses
+above. It is licensed under the Creative Commons Attribution-NonCommercial-NoDerivatives
+4.0 International License (CC BY-NC-ND 4.0):
+https://creativecommons.org/licenses/by-nc-nd/4.0/
+
+The sprite may not be used commercially or distributed in modified form. Required
+attribution is to GuoQiFish / XINGJI Interactive Software. See NOTICE for project
+and copyright information. Other third-party components retain their own licenses.
