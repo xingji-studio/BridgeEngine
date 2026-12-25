@@ -745,6 +745,9 @@ void bapi_render25d_begin(const bapi_camera3_t *camera);
 /* base is the sprite's ground contact point; size is width/height in world units. */
 int	 bapi_render25d_sprite(bapi_texture_t texture, bapi_rect_t source, bapi_vec3_t base, float width,
 						   float height, bapi_color_t tint);
+/* Same as bapi_render25d_sprite(), with the quad rotated around z to face the active camera. */
+int	 bapi_render25d_billboard_sprite(bapi_texture_t texture, bapi_rect_t source, bapi_vec3_t base,
+									float width, float height, bapi_color_t tint);
 /* Flat ellipse on the ground plane, drawn before sprites at the same depth. */
 int bapi_render25d_shadow(bapi_vec3_t base, float radius, bapi_color_t color);
 /* Flat ground quad at z, spanning `rect`. Used for floors and backdrops. */

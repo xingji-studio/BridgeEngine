@@ -1488,11 +1488,13 @@ bapi_render25d_begin(&camera);
 bapi_render25d_ground_rect((bapi_rect_t){0, 0, 1280, 768}, 0.0f, bapi_color(24, 30, 44, 255));
 bapi_tilemap_draw25d(map);
 bapi_render25d_shadow(base, 8.0f, bapi_color(0, 0, 0, 90));
-bapi_render25d_sprite(texture, source, base, width, height, tint);
+/* Use bapi_render25d_sprite() for a world-axis quad, or the billboard helper. */
+bapi_render25d_billboard_sprite(texture, source, base, width, height, tint);
 bapi_render25d_end();
 ```
 
 - `base` 是精灵与地面的接触点；深度键用 `base.y`，不是中心点
+- `bapi_render25d_billboard_sprite()` 会绕 z 轴旋转精灵平面，使其正对当前相机
 - 排序：图层升序 → 深度降序（远的先画）→ 插入序号（保证确定性）
 - 图层：地面层永远在物体层之前
 - 排序是**深度优先**：远的先画；深度相同时地面层在前（地面在墙下、

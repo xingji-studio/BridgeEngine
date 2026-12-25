@@ -257,6 +257,31 @@ int bapi_render25d_sprite(bapi_texture_t texture, bapi_rect_t source, bapi_vec3_
 	return bapi_r25d_push_quad(&item);
 }
 
+int bapi_render25d_billboard_sprite(bapi_texture_t texture, bapi_rect_t source, bapi_vec3_t base,
+									float width, float height, bapi_color_t tint)
+{
+	if (!g_r25d.frame_open) return -1;
+
+	float		half_width = width * 0.5f;
+	float		right_x	   = cosf(g_r25d.camera.yaw);
+	float		right_y	   = sinf(g_r25d.camera.yaw);
+	bapi_vec3_t left	   = {base.x - right_x * half_width, base.y - right_y * half_width, base.z};
+	bapi_vec3_t right	   = {base.x + right_x * half_width, base.y + right_y * half_width, base.z};
+
+	bapi_r25d_item_t item;
+	memset(&item, 0, sizeof(item));
+	item.texture	= texture;
+	item.source		= source;
+	item.tint		= tint;
+	item.layer		= BAPI_R25D_LAYER_OBJECT;
+	item.depth		= base.y;
+	item.corners[0] = (bapi_vec3_t){left.x, left.y, base.z + height};
+	item.corners[1] = (bapi_vec3_t){right.x, right.y, base.z + height};
+	item.corners[2] = right;
+	item.corners[3] = left;
+	return bapi_r25d_push_quad(&item);
+}
+
 int bapi_render25d_shadow(bapi_vec3_t base, float radius, bapi_color_t color)
 {
 	if (!g_r25d.frame_open) return -1;

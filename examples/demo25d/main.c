@@ -18,13 +18,21 @@
 #define WINDOW_WIDTH  1280
 #define WINDOW_HEIGHT 720
 
-#define PLAYER_HALF_WIDTH 9.0f
-#define PLAYER_HEIGHT	  32.0f
+#define PLAYER_HALF_WIDTH 10.0f
+#define PLAYER_WIDTH	  48.0f
+#define PLAYER_HEIGHT	  64.0f
 #define PLAYER_SPEED	  190.0f
 #define GRAVITY			  1500.0f
 #define JUMP_SPEED		  520.0f
 #define WALL_HEIGHT		  72.0f
 #define PILLAR_HEIGHT	  104.0f
+
+/* The generated fox sheet is a 6-frame strip for each of the eight directions.
+ * Frames 0-1 are the idle cycle and frames 2-5 are the running cycle. */
+#define PLAYER_SPRITE_COLUMNS 6
+#define PLAYER_SPRITE_ROWS	  8
+#define PLAYER_IDLE_FPS		  2.6f
+#define PLAYER_RUN_FPS		  9.0f
 
 #define GEM_COUNT 7
 
@@ -33,6 +41,17 @@ typedef struct {
 	float y;
 	float phase;
 } gem_t;
+
+typedef enum {
+	PLAYER_DIR_SOUTH = 0,
+	PLAYER_DIR_SOUTHEAST,
+	PLAYER_DIR_EAST,
+	PLAYER_DIR_NORTHEAST,
+	PLAYER_DIR_NORTH,
+	PLAYER_DIR_NORTHWEST,
+	PLAYER_DIR_WEST,
+	PLAYER_DIR_SOUTHWEST,
+} player_direction_t;
 
 typedef struct {
 	bapi_tilemap_t			  map;
@@ -45,6 +64,11 @@ typedef struct {
 	float					  player_z;
 	float					  velocity_z;
 	int						  grounded;
+	int						  moving;
+	player_direction_t		  direction;
+	float					  animation_time;
+	int						  hero_frame_width;
+	int						  hero_frame_height;
 	float					  yaw;
 	float					  pitch;
 	float					  zoom;
@@ -124,42 +148,83 @@ static void place_gems(demo_t *demo)
 
 /* --- setup ---------------------------------------------------------------- */
 
-static int find_asset(const char *path, const char *fallback, char *out, size_t size)
+static int asset_file_exists(const char *path)
 {
 	FILE *file = fopen(path, "rb");
-	if (file != NULL) {
-		fclose(file);
+	if (file == NULL) return 0;
+	fclose(file);
+	return 1;
+}
+
+static int find_asset(const char *path, const char *fallback, const char *executable_path,
+					  char *out, size_t size)
+{
+	if (asset_file_exists(path)) {
 		snprintf(out, size, "%s", path);
 		return 0;
 	}
-	file = fopen(fallback, "rb");
-	if (file == NULL) return -1;
-	fclose(file);
-	snprintf(out, size, "%s", fallback);
-	return 0;
+	if (asset_file_exists(fallback)) {
+		snprintf(out, size, "%s", fallback);
+		return 0;
+	}
+
+	/* Explorer can launch an executable with an unrelated working directory.
+	 * Resolve the packaged assets relative to argv[0] as a final fallback. */
+	if (executable_path != NULL && executable_path[0] != '\0') {
+		char base[512];
+		snprintf(base, sizeof(base), "%s", executable_path);
+		char *slash		= strrchr(base, '/');
+		char *backslash = strrchr(base, '\\');
+		if (backslash != NULL && (slash == NULL || backslash > slash)) slash = backslash;
+		if (slash != NULL) {
+			*slash = '\0';
+			char candidate[512];
+			snprintf(candidate, sizeof(candidate), "%s/%s", base, path);
+			if (asset_file_exists(candidate)) {
+				snprintf(out, size, "%s", candidate);
+				return 0;
+			}
+			snprintf(candidate, sizeof(candidate), "%s/%s", base, fallback);
+			if (asset_file_exists(candidate)) {
+				snprintf(out, size, "%s", candidate);
+				return 0;
+			}
+		}
+	}
+	return -1;
 }
 
-static int init_demo(demo_t *demo)
+static int init_demo(demo_t *demo, const char *executable_path)
 {
 	memset(demo, 0, sizeof(*demo));
 
 	char path[512];
-	if (find_asset("assets/demo25d/tiles.png", "examples/assets/demo25d/tiles.png", path,
-				   sizeof(path)) != 0) {
+	if (find_asset("assets/demo25d/tiles.png", "examples/assets/demo25d/tiles.png", executable_path,
+				   path, sizeof(path)) != 0) {
 		return report_error("missing demo tileset");
 	}
 	demo->tiles = bapi_texture_load(path);
 	if (demo->tiles == NULL) return report_error("failed to load tileset");
 
-	if (find_asset("assets/demo25d/hero.png", "examples/assets/demo25d/hero.png", path,
-				   sizeof(path)) != 0) {
-		return report_error("missing hero sprite");
+	if (find_asset("assets/demo25d/hero_fox_8dir.png", "examples/assets/demo25d/hero_fox_8dir.png",
+				   executable_path, path, sizeof(path)) != 0) {
+		return report_error("missing 8-direction fox sprite sheet");
 	}
 	demo->hero = bapi_texture_load(path);
-	if (demo->hero == NULL) return report_error("failed to load hero");
+	if (demo->hero == NULL) return report_error("failed to load 8-direction fox sprite sheet");
 
-	if (find_asset("assets/demo25d/gem.png", "examples/assets/demo25d/gem.png", path,
-				   sizeof(path)) != 0) {
+	int hero_width	= 0;
+	int hero_height = 0;
+	bapi_texture_get_size(demo->hero, &hero_width, &hero_height);
+	if (hero_width <= 0 || hero_height <= 0 || hero_width % PLAYER_SPRITE_COLUMNS != 0 ||
+		hero_height % PLAYER_SPRITE_ROWS != 0) {
+		return report_error("fox sprite sheet must be divisible into 6 columns and 8 rows");
+	}
+	demo->hero_frame_width	= hero_width / PLAYER_SPRITE_COLUMNS;
+	demo->hero_frame_height = hero_height / PLAYER_SPRITE_ROWS;
+
+	if (find_asset("assets/demo25d/gem.png", "examples/assets/demo25d/gem.png", executable_path,
+				   path, sizeof(path)) != 0) {
 		return report_error("missing gem sprite");
 	}
 	demo->gem = bapi_texture_load(path);
@@ -171,8 +236,10 @@ static int init_demo(demo_t *demo)
 	bapi_tilemap_set_tileset(demo->map, demo->tiles, 5);
 	place_gems(demo);
 
-	demo->player_x = 24.0f * TILE_SIZE;
-	demo->player_y = 18.0f * TILE_SIZE;
+	demo->player_x	= 24.0f * TILE_SIZE;
+	demo->player_y	= 18.0f * TILE_SIZE;
+	demo->grounded	= 1;
+	demo->direction = PLAYER_DIR_SOUTH;
 
 	demo->camera = bapi_camera3_controller_create((float)WINDOW_WIDTH, (float)WINDOW_HEIGHT);
 	if (demo->camera == NULL) return report_error("failed to create camera");
@@ -184,8 +251,10 @@ static int init_demo(demo_t *demo)
 
 	bapi_camera3_t camera;
 	bapi_camera3_controller_get(demo->camera, &camera);
-	demo->yaw	= camera.yaw;
-	demo->pitch = camera.pitch;
+	/* Align the map axes with the camera while keeping the readable oblique
+	 * 2.5D angle instead of looking straight down at the ground plane. */
+	demo->yaw	= 0.0f;
+	demo->pitch = 0.70f;
 	demo->zoom	= camera.zoom;
 
 	demo->atmosphere = 0;
@@ -216,6 +285,42 @@ static float approach(float value, float target, float step)
 	return value;
 }
 
+static const char *player_direction_name(int direction)
+{
+	static const char *names[] = {
+		"south", "southeast", "east", "northeast", "north", "northwest", "west", "southwest",
+	};
+	if (direction < 0 || direction >= PLAYER_SPRITE_ROWS) return "south";
+	return names[direction];
+}
+
+static player_direction_t player_direction_from_vector(float dx, float dy,
+													   player_direction_t previous)
+{
+	/* World +y is north in the demo. Keeping this mapping explicit makes the
+	 * source sheet order easy to audit and avoids angle rounding at the axes. */
+	if (dy < 0.0f) {
+		if (dx < 0.0f) return PLAYER_DIR_SOUTHWEST;
+		if (dx > 0.0f) return PLAYER_DIR_SOUTHEAST;
+		return PLAYER_DIR_SOUTH;
+	}
+	if (dy > 0.0f) {
+		if (dx < 0.0f) return PLAYER_DIR_NORTHWEST;
+		if (dx > 0.0f) return PLAYER_DIR_NORTHEAST;
+		return PLAYER_DIR_NORTH;
+	}
+	if (dx < 0.0f) return PLAYER_DIR_WEST;
+	if (dx > 0.0f) return PLAYER_DIR_EAST;
+	return previous;
+}
+
+static int player_animation_frame(const demo_t *demo)
+{
+	float fps	= demo->moving ? PLAYER_RUN_FPS : PLAYER_IDLE_FPS;
+	int	  frame = (int)(demo->animation_time * fps);
+	return demo->moving ? 2 + frame % 4 : frame % 2;
+}
+
 static void update_player(demo_t *demo, float dt)
 {
 	float dx = 0.0f;
@@ -230,6 +335,10 @@ static void update_player(demo_t *demo, float dt)
 		dx /= length;
 		dy /= length;
 	}
+	demo->moving = length > 0.0f;
+	if (demo->moving) demo->direction = player_direction_from_vector(dx, dy, demo->direction);
+	demo->animation_time += dt;
+	if (demo->animation_time > 1000.0f) demo->animation_time -= 1000.0f;
 
 	bapi_rect_t body  = {demo->player_x - PLAYER_HALF_WIDTH, demo->player_y - PLAYER_HALF_WIDTH,
 						 PLAYER_HALF_WIDTH * 2.0f, PLAYER_HALF_WIDTH * 2.0f};
@@ -304,11 +413,18 @@ static void draw_player(demo_t *demo)
 	bapi_vec3_t base		 = {demo->player_x, demo->player_y, demo->player_z};
 	float		shadow_scale = 1.0f - demo->player_z / 260.0f;
 	if (shadow_scale < 0.45f) shadow_scale = 0.45f;
+	int			frame  = player_animation_frame(demo);
+	bapi_rect_t source = {
+		(float)(frame * demo->hero_frame_width),
+		(float)(demo->direction * demo->hero_frame_height),
+		(float)demo->hero_frame_width,
+		(float)demo->hero_frame_height,
+	};
 
 	bapi_render25d_shadow((bapi_vec3_t){base.x, base.y, 0.0f}, 11.0f * shadow_scale,
 						  bapi_color(0, 0, 0, 110));
-	bapi_render25d_sprite(demo->hero, (bapi_rect_t){0.0f, 0.0f, 24.0f, 32.0f}, base, 24.0f,
-						  PLAYER_HEIGHT, bapi_color(255, 255, 255, 255));
+	bapi_render25d_billboard_sprite(demo->hero, source, base, PLAYER_WIDTH, PLAYER_HEIGHT,
+									bapi_color(255, 255, 255, 255));
 }
 
 static void set_atmosphere(demo_t *demo)
@@ -359,15 +475,17 @@ static void update_hud(demo_t *demo)
 				 stats.emitted, stats.submitted, stats.draw_calls, stats.texture_switches);
 		snprintf(lines[2], sizeof(lines[2]), "hero (%.0f, %.0f, %.0f)  gems %d/%d", demo->player_x,
 				 demo->player_y, demo->player_z, demo->collected, GEM_COUNT);
-		snprintf(lines[3], sizeof(lines[3]), "yaw %.2f  pitch %.2f  zoom %.2f", demo->yaw,
-				 demo->pitch, demo->zoom);
+		snprintf(lines[3], sizeof(lines[3]), "facing %-9s  %s frame %d/6",
+				 player_direction_name(demo->direction), demo->moving ? "run" : "idle",
+				 player_animation_frame(demo) + 1);
 		snprintf(lines[4], sizeof(lines[4]), "atmosphere %s  renderer %s (%s)  vsync %d",
 				 demo->atmosphere == 0	 ? "day"
 				 : demo->atmosphere == 1 ? "dusk"
 										 : "night",
 				 bapi_engine_get_renderer_backend() == BAPI_RENDERER_VULKAN ? "vulkan" : "sdl",
 				 bapi_engine_get_renderer_name(), bapi_get_vsync());
-		lines[5][0] = '\0';
+		snprintf(lines[5], sizeof(lines[5]), "camera yaw %.2f  pitch %.2f  zoom %.2f", demo->yaw,
+				 demo->pitch, demo->zoom);
 	}
 
 	bapi_draw_text(lines[0], 20.0f, 16.0f, 20.0f, bapi_color(255, 255, 255, 255));
@@ -375,6 +493,7 @@ static void update_hud(demo_t *demo)
 	bapi_draw_text(lines[2], 20.0f, 64.0f, 14.0f, bapi_color(180, 255, 190, 255));
 	bapi_draw_text(lines[3], 20.0f, 84.0f, 14.0f, bapi_color(255, 220, 140, 255));
 	bapi_draw_text(lines[4], 20.0f, 104.0f, 14.0f, bapi_color(200, 200, 200, 255));
+	bapi_draw_text(lines[5], 20.0f, 124.0f, 14.0f, bapi_color(180, 190, 210, 255));
 	bapi_draw_text("WASD move   SPACE jump   Q/E yaw   Z/X pitch   R/F zoom   1/2/3 light", 20.0f,
 				   (float)WINDOW_HEIGHT - 32.0f, 14.0f, bapi_color(170, 176, 190, 255));
 }
@@ -433,7 +552,7 @@ int main(int argc, char **argv)
 	bapi_text_init();
 
 	demo_t demo;
-	if (init_demo(&demo) != 0) {
+	if (init_demo(&demo, argc > 0 ? argv[0] : NULL) != 0) {
 		bapi_engine_quit();
 		return 1;
 	}
